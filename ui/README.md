@@ -36,15 +36,31 @@ The application will be available at `http://localhost:5173`.
 
 ### Available Scripts
 
-| Command             | Description                        |
-| ------------------- | ---------------------------------- |
-| `npm run dev`       | Start dev server with HMR          |
-| `npm run build`     | Create a production build          |
-| `npm start`         | Run the production server          |
-| `npm run typecheck` | Generate route types and run `tsc` |
-| `npm run lint`      | Run ESLint                         |
-| `npm run lint:fix`  | Run ESLint with auto-fix           |
-| `npm run format`    | Format code with Prettier          |
+| Command                 | Description                        |
+| ----------------------- | ---------------------------------- |
+| `npm run dev`           | Start dev server with HMR          |
+| `npm run build`         | Create a production build          |
+| `npm start`             | Run the production server          |
+| `npm run typecheck`     | Generate route types and run `tsc` |
+| `npm test`              | Run the unit tests                 |
+| `npm run test:watch`    | Run the unit tests in watch mode   |
+| `npm run test:coverage` | Run the unit tests with coverage   |
+| `npm run lint`          | Run ESLint                         |
+| `npm run lint:fix`      | Run ESLint with auto-fix           |
+| `npm run format`        | Format code with Prettier          |
+
+## Testing
+
+Unit tests use [Vitest](https://vitest.dev/) and [Testing Library](https://testing-library.com/docs/react-testing-library/intro/). A module's tests go in a `__tests__` directory beside it:
+
+```
+app/search/state/
+├── __tests__/
+│   └── url-codec.test.ts
+└── url-codec.ts
+```
+
+`*.test.ts` files run in Node; `*.test.tsx` files run in jsdom. `npm run test:coverage` writes a browsable HTML report to `coverage/index.html`.
 
 ## Project Structure
 
