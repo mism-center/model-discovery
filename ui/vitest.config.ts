@@ -11,7 +11,7 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,
-    setupFiles: ['./app/test/setup/network.ts'],
+    setupFiles: ['./app/test/setup/env.ts', './app/test/setup/network.ts'],
     projects: [
       {
         extends: true,

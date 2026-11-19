@@ -69,13 +69,17 @@ Coverage shows what ran; mutation testing shows what the tests would catch. `npm
 
 Shared helpers live in `app/test/`:
 
-| Import                    | Use                                                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `renderWithProviders`     | Render a component inside React Query, a memory router and HeroUI. Returns Testing Library's result plus `user` (user-event), `queryClient` and `location()`. |
-| `renderHookWithProviders` | `renderHook` inside the same providers.                                                                                                                       |
-| `renderRoute`             | Render a route module's component with given `loaderData`.                                                                                                    |
-| `server`, `http`          | The MSW server, and an `http` typed against the OpenAPI schema.                                                                                               |
-| `build*` factories        | Valid API payloads; pass overrides for the fields the test is about.                                                                                          |
+| Import                                                                 | Use                                                                                                                                                           |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `renderWithProviders`                                                  | Render a component inside React Query, a memory router and HeroUI. Returns Testing Library's result plus `user` (user-event), `queryClient` and `location()`. |
+| `renderHookWithProviders`                                              | `renderHook` inside the same providers.                                                                                                                       |
+| `renderRoute`                                                          | Render a route module's component with given `loaderData`.                                                                                                    |
+| `server`, `http`                                                       | The MSW server, and an `http` typed against the OpenAPI schema.                                                                                               |
+| `errorResponse`                                                        | An error response for a status the endpoint's schema doesn't declare: `response.untyped(errorResponse(500))`.                                                 |
+| `authHandlers`                                                         | Session endpoint handlers, for code that fetches the session itself, such as route loaders.                                                                   |
+| `build*` factories                                                     | Valid API payloads and chat state; pass overrides for the fields the test is about.                                                                           |
+| `deferred`                                                             | A promise you settle yourself, for holding a response open to test pending states.                                                                            |
+| `loaderArgs`, `revalidateArgs`, `hydrated`, `dehydratedWith` (`route`) | Call route loaders and `shouldRevalidate` directly, read what a loader dehydrated, and build `loaderData` for `renderRoute`.                                  |
 
 The render helpers take `url` and `path` (for components that read route params), and `user` and `capabilities`, which seed the session the way the root loader does. Sessions default to signed out.
 
@@ -103,7 +107,9 @@ await waitFor(() => expect(cancelled).toEqual(['run-1']));
 - **Route loaders and actions run on the server.** Test them by calling them directly in a `.test.ts` file. Test the route component with `renderRoute`.
 - **One behaviour per test**, with the `it` title saying what it is (`'disables Confirm while the request is pending'`). No snapshot tests.
 - **Time.** `vi.setSystemTime` pins `Date`. Under `vi.useFakeTimers`, pass `userEventOptions: { advanceTimers: vi.advanceTimersByTime }` to the render helper.
-- **IndexedDB.** Import `fake-indexeddb/auto` in tests that need it.
+- **Production by default.** `import.meta.env.DEV` is `false` in tests, so they see what users see. Opt into development-only UI with `vi.stubEnv('DEV', true)`.
+- **IndexedDB.** Give each test an empty database: `beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))`, with `IDBFactory` from `fake-indexeddb`.
+- **Module state.** A module that keeps state at module scope (such as the chat store) leaks it between tests. Re-import it per test: `vi.resetModules()` then `await import(...)` in `beforeEach`.
 
 ## Project Structure
 

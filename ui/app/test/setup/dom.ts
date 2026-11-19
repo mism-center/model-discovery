@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { closeAll } from '@heroui/react';
-import { cleanup } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import { MotionGlobalConfig } from 'framer-motion';
 import { afterEach } from 'vitest';
 
@@ -18,7 +18,10 @@ globalThis.ResizeObserver ??= class {
 Element.prototype.scrollIntoView = () => {};
 globalThis.scrollTo = () => {};
 
-afterEach(() => {
+afterEach(async () => {
+  // Let requests the test started reach MSW before unmounting aborts them, so
+  // one with no handler still fails the test.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   // Testing Library only registers this itself when Vitest globals are enabled.
   cleanup();
   // HeroUI's toast queue is module state and outlives the provider.
