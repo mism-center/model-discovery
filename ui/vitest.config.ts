@@ -7,6 +7,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [tsconfigPaths(), svgr()],
   test: {
+    clearMocks: true,
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
+    setupFiles: ['./app/test/setup/network.ts'],
     projects: [
       {
         extends: true,
@@ -22,7 +27,8 @@ export default defineConfig({
           name: 'components',
           environment: 'jsdom',
           include: ['app/**/*.test.tsx'],
-          setupFiles: ['./vitest.setup.ts'],
+          setupFiles: ['./app/test/setup/dom.ts'],
+          environmentOptions: { jsdom: { url: 'http://localhost:3000' } },
         },
       },
     ],
@@ -31,6 +37,7 @@ export default defineConfig({
       include: ['app/**/*.{ts,tsx}'],
       exclude: [
         'app/api/generated/**',
+        'app/test/**',
         'app/components/sections/upload/**',
         'app/routes/upload.tsx',
         'app/routes/annotation-review.tsx',

@@ -1,41 +1,27 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { cancelRun, type RunDetailItem } from '~/api';
 import { runKeys } from '~/api/query/runs';
+import { buildRun } from '~/test/factories';
+import { renderWithProviders } from '~/test/render';
+import { http, server } from '~/test/server';
 import { TerminateRunModal } from '../terminate-run-modal';
-
-vi.mock('~/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('~/api')>()),
-  cancelRun: vi.fn(),
-}));
-
-const run: RunDetailItem = {
-  id: 'run-1',
-  model_id: 'model-1',
-  model_version: '1.0.0',
-  status: 'running',
-  error_message: '',
-  log_uri: '',
-  triggered_by: 'user-1',
-  notes: '',
-  created_at: '2026-01-01T00:00:00Z',
-};
 
 describe('TerminateRunModal', () => {
   it('cancels the run, caches the response, and closes', async () => {
-    const response = { run: { ...run, status: 'cancelled' } };
-    vi.mocked(cancelRun).mockResolvedValue(response);
-    const queryClient = new QueryClient();
+    const run = buildRun({ id: 'run-1', status: 'running' });
+    const cancelled = { run: { ...run, status: 'cancelled' } };
+    const cancelledIds: string[] = [];
+    server.use(
+      http.delete('/api/v1/runs/{run_id}', ({ params, response }) => {
+        cancelledIds.push(params.run_id);
+        return response(200).json(cancelled);
+      })
+    );
     const onClose = vi.fn();
-    const user = userEvent.setup();
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <TerminateRunModal run={run} isOpen onClose={onClose} />
-      </QueryClientProvider>
+    const { user, queryClient } = renderWithProviders(
+      <TerminateRunModal run={run} isOpen onClose={onClose} />
     );
     expect(await screen.findByRole('dialog')).toHaveTextContent(
       'Terminate run'
@@ -43,7 +29,9 @@ describe('TerminateRunModal', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(cancelRun).toHaveBeenCalledWith('run-1');
-    expect(queryClient.getQueryData(runKeys.detail('run-1'))).toEqual(response);
+    expect(cancelledIds).toEqual(['run-1']);
+    expect(queryClient.getQueryData(runKeys.detail('run-1'))).toEqual(
+      cancelled
+    );
   });
 });

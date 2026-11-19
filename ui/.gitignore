@@ -8,3 +8,6 @@
 
 # Vitest
 /coverage/
+
+# Stryker
+/.stryker-tmp/

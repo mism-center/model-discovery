@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { renderWithProviders } from '~/test/render';
 import { TermsCheckboxGroup } from '../terms-checkbox-group';
 
 const buckets = Array.from({ length: 10 }, (_, i) => ({
@@ -12,8 +12,7 @@ const buckets = Array.from({ length: 10 }, (_, i) => ({
 
 describe('TermsCheckboxGroup', () => {
   it('hides options past the collapse limit until expanded', async () => {
-    const user = userEvent.setup();
-    render(
+    const { user } = renderWithProviders(
       <TermsCheckboxGroup
         buckets={buckets}
         selected={[]}
@@ -28,9 +27,8 @@ describe('TermsCheckboxGroup', () => {
   });
 
   it('reports the new selection when an option is toggled', async () => {
-    const user = userEvent.setup();
     const onChange = vi.fn();
-    render(
+    const { user } = renderWithProviders(
       <TermsCheckboxGroup
         buckets={buckets}
         selected={['k1']}
@@ -45,8 +43,7 @@ describe('TermsCheckboxGroup', () => {
   });
 
   it('shows only options matching the filter text', async () => {
-    const user = userEvent.setup();
-    render(
+    const { user } = renderWithProviders(
       <TermsCheckboxGroup
         buckets={buckets}
         selected={[]}
