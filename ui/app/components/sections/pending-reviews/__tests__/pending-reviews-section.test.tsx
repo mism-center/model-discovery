@@ -1,17 +1,17 @@
 import { screen, waitFor } from '@testing-library/react';
-import { HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { ModelListItem } from '~/api/endpoints/models';
 import { modelKeys } from '~/api/query/models';
 import {
-  buildErrorResponse,
   buildModelDetail,
   buildModelListItem,
+  buildModelListResponse,
   buildUser,
 } from '~/test/factories';
+import { deferred } from '~/test/deferred';
 import { createTestQueryClient, renderWithProviders } from '~/test/render';
-import { http, server } from '~/test/server';
+import { errorResponse, http, server } from '~/test/server';
 import { PendingReviewsSection } from '../pending-reviews-section';
 
 const model = buildModelListItem({
@@ -33,7 +33,7 @@ function serveQueue() {
   server.use(
     http.get('/api/v1/models', ({ request, response }) => {
       seen.push(Object.fromEntries(new URL(request.url).searchParams));
-      return response(200).json({ total: queue.length, results: queue });
+      return response(200).json(buildModelListResponse(queue));
     })
   );
 }
@@ -41,7 +41,7 @@ function serveQueue() {
 function failQueue() {
   server.use(
     http.get('/api/v1/models', ({ response }) =>
-      response.untyped(HttpResponse.json(buildErrorResponse(), { status: 500 }))
+      response.untyped(errorResponse(500))
     )
   );
 }
@@ -127,14 +127,11 @@ describe('PendingReviewsSection', () => {
   });
 
   it('shows neither the empty state nor an error while the list is loading', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred();
     server.use(
       http.get('/api/v1/models', async ({ response }) => {
-        await gate;
-        return response(200).json({ total: 1, results: [model] });
+        await gate.promise;
+        return response(200).json(buildModelListResponse([model]));
       })
     );
     renderWithProviders(<PendingReviewsSection />);
@@ -146,7 +143,7 @@ describe('PendingReviewsSection', () => {
       screen.queryByRole('heading', { name: EMPTY_HEADING })
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    release();
+    gate.resolve();
     await screen.findByRole('link', { name: 'HIV Latency Model' });
   });
 
@@ -171,7 +168,7 @@ describe('PendingReviewsSection', () => {
     await screen.findByRole('heading', { name: ERROR_HEADING });
     server.use(
       http.get('/api/v1/models', ({ response }) =>
-        response(200).json({ total: 1, results: [model] })
+        response(200).json(buildModelListResponse([model]))
       )
     );
 
@@ -187,10 +184,10 @@ describe('PendingReviewsSection', () => {
 
   it('renders models already in the query cache without fetching', async () => {
     const queryClient = createTestQueryClient();
-    queryClient.setQueryData(modelKeys.pendingReview(), {
-      total: 1,
-      results: [model],
-    });
+    queryClient.setQueryData(
+      modelKeys.pendingReview(),
+      buildModelListResponse([model])
+    );
 
     renderWithProviders(<PendingReviewsSection />, { queryClient });
 

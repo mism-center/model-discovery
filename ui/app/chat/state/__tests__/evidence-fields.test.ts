@@ -1,38 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CairnsEvidenceCard } from '~/api/endpoints/cairns';
-import type { components } from '~/api/generated/schema';
+import {
+  buildEvidenceCard,
+  buildToolMetadata as sharedBuildToolMetadata,
+} from '~/test/factories';
 import { evidenceFields } from '../evidence-fields';
 
-type ToolMetadata = components['schemas']['CairnsToolMetadataDTO'];
-
-function buildEvidenceCard(
-  overrides: Partial<CairnsEvidenceCard> = {}
-): CairnsEvidenceCard {
-  return {
-    tool_id: 'biomodels_biomd0000000663',
-    name: 'Wodarz2007 - HIV/CD4 T-cell interaction',
-    source: 'BioModels',
-    score: 0,
-    snippet: '',
-    url: '',
-    ...overrides,
-  };
-}
-
-function buildToolMetadata(
-  overrides: Partial<ToolMetadata> = {}
-): ToolMetadata {
-  return {
-    identifier: '',
-    name: '',
-    description: '',
-    url: '',
-    version: '',
-    license: '',
-    ...overrides,
-  };
-}
+const buildToolMetadata = (
+  overrides: Parameters<typeof sharedBuildToolMetadata>[0] = {}
+) => sharedBuildToolMetadata({ identifier: '', name: '', ...overrides });
 
 function withDescription(description: string) {
   return buildEvidenceCard({ metadata: buildToolMetadata({ description }) });

@@ -1,15 +1,15 @@
 import { screen, waitFor } from '@testing-library/react';
-import { HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildErrorResponse,
   buildModelDetail,
+  buildContainer,
   buildModelListItem,
   buildUser,
 } from '~/test/factories';
+import { deferred } from '~/test/deferred';
 import { renderWithProviders } from '~/test/render';
-import { http, server } from '~/test/server';
+import { errorResponse, http, server } from '~/test/server';
 import { ImageReviewQueueCard } from '../image-review-queue-card';
 
 const model = buildModelListItem({
@@ -17,12 +17,7 @@ const model = buildModelListItem({
   name: 'HIV Latency Model',
   image_review_status: 'pending_image_check',
   containers: [
-    {
-      kind: 'docker',
-      file: 'Dockerfile',
-      image_name: 'mism/hiv-latency:1.0',
-      registry: 'ghcr.io',
-    },
+    buildContainer({ file: 'Dockerfile', image_name: 'mism/hiv-latency:1.0' }),
   ],
 });
 const checker = { user: buildUser(), capabilities: { image_checker: true } };
@@ -59,28 +54,22 @@ function failRequests() {
   server.use(
     http.post('/api/v1/models/{model_id}/image-review', ({ response }) =>
       response.untyped(
-        HttpResponse.json(
-          buildErrorResponse({
-            code: 'invalid_state_transition',
-            detail: DETAIL,
-          }),
-          { status: 400 }
-        )
+        errorResponse(400, {
+          code: 'invalid_state_transition',
+          detail: DETAIL,
+        })
       )
     )
   );
 }
 
 function holdRequests() {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = deferred();
   server.use(
     http.post(
       '/api/v1/models/{model_id}/image-review',
       async ({ response }) => {
-        await gate;
+        await gate.promise;
         return response(200).json(
           buildModelDetail({
             id: 'model-1',
@@ -90,7 +79,7 @@ function holdRequests() {
       }
     )
   );
-  return release;
+  return gate.resolve;
 }
 
 function renderCard(card = model) {
@@ -143,9 +132,7 @@ describe('ImageReviewQueueCard', () => {
       buildModelListItem({
         id: 'model-1',
         name: 'HIV Latency Model',
-        containers: [
-          { kind: 'docker', file: '', image_name: '', registry: '' },
-        ],
+        containers: [buildContainer({ image_name: '', registry: '' })],
       })
     );
 

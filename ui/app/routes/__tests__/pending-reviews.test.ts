@@ -1,43 +1,19 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 
 import { pendingReviewModelsQueryOptions } from '~/api/query/models';
 import {
-  buildCapabilities,
   buildErrorResponse,
   buildModelListItem,
+  buildModelListResponse,
   buildUser,
 } from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import { authHandlers, errorResponse, http, server } from '~/test/server';
+import { hydrated, loaderArgs } from '~/test/route';
 import { loader, meta } from '../pending-reviews';
 
-const MODEL_LIST = {
-  total: 1,
-  results: [buildModelListItem({ registration_status: 'pending_review' })],
-};
-
-function loaderArgs(
-  path: string,
-  { headers }: { headers?: Record<string, string> } = {}
-): Parameters<typeof loader>[0] {
-  return {
-    request: new Request(new URL(path, TEST_ORIGIN), { headers }),
-    params: {},
-    context: {},
-    unstable_pattern: '/pending-reviews',
-  };
-}
-
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
+const MODEL_LIST = buildModelListResponse([
+  buildModelListItem({ registration_status: 'pending_review' }),
+]);
 
 const meOk = () =>
   http.get('/api/auth/me', ({ response }) => response(200).json(buildUser()));
@@ -52,9 +28,9 @@ describe('pending-reviews loader', () => {
       )
     );
 
-    const thrown = await loader(loaderArgs('/pending-reviews')).catch(
-      (error: unknown) => error
-    );
+    const thrown = await loader(
+      loaderArgs<typeof loader>('/pending-reviews')
+    ).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(302);
@@ -66,7 +42,7 @@ describe('pending-reviews loader', () => {
   it('prefetches the models awaiting metadata review under the key PendingReviewsSection reads', async () => {
     server.use(meOk(), listOk());
 
-    const result = await loader(loaderArgs('/pending-reviews'));
+    const result = await loader(loaderArgs<typeof loader>('/pending-reviews'));
 
     expect(
       hydrated(result.dehydratedState).getQueryData(
@@ -76,15 +52,9 @@ describe('pending-reviews loader', () => {
   });
 
   it('admits a signed-in user who holds no review capability', async () => {
-    server.use(
-      meOk(),
-      http.get('/api/auth/capabilities', ({ response }) =>
-        response(200).json(buildCapabilities())
-      ),
-      listOk()
-    );
+    server.use(...authHandlers({ user: buildUser() }), listOk());
 
-    const result = await loader(loaderArgs('/pending-reviews'));
+    const result = await loader(loaderArgs<typeof loader>('/pending-reviews'));
 
     expect(
       hydrated(result.dehydratedState).getQueryData(
@@ -104,7 +74,7 @@ describe('pending-reviews loader', () => {
     );
 
     await loader(
-      loaderArgs('/pending-reviews', {
+      loaderArgs<typeof loader>('/pending-reviews', {
         headers: { cookie: 'mism_session=abc' },
       })
     );
@@ -116,13 +86,11 @@ describe('pending-reviews loader', () => {
     server.use(
       meOk(),
       http.get('/api/v1/models', ({ response }) =>
-        response.untyped(
-          HttpResponse.json(buildErrorResponse(), { status: 500 })
-        )
+        response.untyped(errorResponse(500))
       )
     );
 
-    const result = await loader(loaderArgs('/pending-reviews'));
+    const result = await loader(loaderArgs<typeof loader>('/pending-reviews'));
 
     expect(
       hydrated(result.dehydratedState).getQueryState(

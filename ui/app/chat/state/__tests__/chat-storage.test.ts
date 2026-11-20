@@ -1,8 +1,12 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CairnsEvidenceCard } from '~/api/endpoints/cairns';
-import type { components } from '~/api/generated/schema';
+import {
+  buildChatTurn,
+  buildConversation as sharedBuildConversation,
+  buildEvidenceCard,
+  buildToolMetadata as sharedBuildToolMetadata,
+} from '~/test/factories';
 import {
   deleteConversation,
   loadConversations,
@@ -10,57 +14,15 @@ import {
 } from '../chat-storage';
 import type { ChatTurn, Conversation } from '../types';
 
-type ToolMetadata = components['schemas']['CairnsToolMetadataDTO'];
+const buildTurn = (overrides: Partial<ChatTurn> = {}) =>
+  buildChatTurn({ answer: 'Several.', ...overrides });
 
-function buildTurn(overrides: Partial<ChatTurn> = {}): ChatTurn {
-  return {
-    id: 'turn-1',
-    question: 'Which models cover HIV?',
-    askedAt: 1_700_000_000_000,
-    status: 'answered',
-    answer: 'Several.',
-    ...overrides,
-  };
-}
+const buildConversation = (overrides: Partial<Conversation> = {}) =>
+  sharedBuildConversation({ turns: [buildTurn()], ...overrides });
 
-function buildConversation(
-  overrides: Partial<Conversation> = {}
-): Conversation {
-  return {
-    id: 'c1',
-    createdAt: 1_700_000_000_000,
-    turns: [buildTurn()],
-    ...overrides,
-  };
-}
-
-function buildToolMetadata(
-  overrides: Partial<ToolMetadata> = {}
-): ToolMetadata {
-  return {
-    identifier: '',
-    name: '',
-    description: '',
-    url: '',
-    version: '',
-    license: '',
-    ...overrides,
-  };
-}
-
-function buildEvidenceCard(
-  overrides: Partial<CairnsEvidenceCard> = {}
-): CairnsEvidenceCard {
-  return {
-    tool_id: 'biomodels_biomd0000000663',
-    name: 'Wodarz2007 - HIV/CD4 T-cell interaction',
-    source: 'BioModels',
-    score: 0,
-    snippet: '',
-    url: '',
-    ...overrides,
-  };
-}
+const buildToolMetadata = (
+  overrides: Parameters<typeof sharedBuildToolMetadata>[0] = {}
+) => sharedBuildToolMetadata({ identifier: '', name: '', ...overrides });
 
 function upgradeToNewerVersion() {
   return new Promise<void>((resolve, reject) => {

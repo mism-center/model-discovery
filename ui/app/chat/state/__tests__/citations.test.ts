@@ -1,21 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import type { CairnsEvidenceCard } from '~/api/endpoints/cairns';
+import { buildEvidenceCard } from '~/test/factories';
 import { citationToolId, citedToolIds, evidenceAnchorId } from '../citations';
-
-function buildEvidenceCard(
-  overrides: Partial<CairnsEvidenceCard> = {}
-): CairnsEvidenceCard {
-  return {
-    tool_id: 'biomodels_biomd0000000663',
-    name: 'Wodarz2007 - HIV/CD4 T-cell interaction',
-    source: 'BioModels',
-    score: 0,
-    snippet: '',
-    url: '',
-    ...overrides,
-  };
-}
 
 describe('citedToolIds', () => {
   it('returns the ids whose bracketed form appears in the answer', () => {

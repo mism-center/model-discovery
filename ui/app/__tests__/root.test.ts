@@ -1,9 +1,3 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,30 +5,10 @@ import {
   type AuthCapabilities,
 } from '~/api/auth/capabilities';
 import { userQueryKey } from '~/api/auth/user';
-import {
-  buildCapabilities,
-  buildErrorResponse,
-  buildUser,
-} from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import { buildCapabilities, buildUser } from '~/test/factories';
+import { hydrated, loaderArgs } from '~/test/route';
+import { authHandlers, errorResponse, http, server } from '~/test/server';
 import { links, loader, meta } from '../root';
-
-function loaderArgs(
-  headers?: Record<string, string>
-): Parameters<typeof loader>[0] {
-  return {
-    request: new Request(new URL('/', TEST_ORIGIN), { headers }),
-    params: {},
-    context: {},
-    unstable_pattern: '',
-  };
-}
-
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
 
 const meOk = () =>
   http.get('/api/auth/me', ({ response }) => response(200).json(buildUser()));
@@ -42,9 +16,7 @@ const capabilitiesOk = (overrides: Partial<AuthCapabilities> = {}) =>
   http.get('/api/auth/capabilities', ({ response }) =>
     response(200).json(buildCapabilities(overrides))
   );
-const unauthenticated = () => buildErrorResponse({ code: 'unauthenticated' });
-const serverError = () =>
-  HttpResponse.json(buildErrorResponse(), { status: 500 });
+const serverError = () => errorResponse(500);
 
 describe('root meta', () => {
   it('sets the site-wide default title and description', () => {
@@ -68,9 +40,14 @@ describe('root links', () => {
 
 describe('root loader', () => {
   it('hydrates the signed-in user and their capabilities', async () => {
-    server.use(meOk(), capabilitiesOk({ executor: true }));
+    server.use(
+      ...authHandlers({
+        user: buildUser(),
+        capabilities: { executor: true },
+      })
+    );
 
-    const { dehydratedState } = await loader(loaderArgs());
+    const { dehydratedState } = await loader(loaderArgs<typeof loader>('/'));
     const client = hydrated(dehydratedState);
 
     expect(client.getQueryData(userQueryKey)).toEqual(buildUser());
@@ -80,16 +57,9 @@ describe('root loader', () => {
   });
 
   it('hydrates a definite signed-out state for an anonymous visitor', async () => {
-    server.use(
-      http.get('/api/auth/me', ({ response }) =>
-        response(401).json(unauthenticated())
-      ),
-      http.get('/api/auth/capabilities', ({ response }) =>
-        response(401).json(unauthenticated())
-      )
-    );
+    server.use(...authHandlers());
 
-    const { dehydratedState } = await loader(loaderArgs());
+    const { dehydratedState } = await loader(loaderArgs<typeof loader>('/'));
     const client = hydrated(dehydratedState);
 
     expect(client.getQueryData(userQueryKey)).toBeNull();
@@ -111,7 +81,11 @@ describe('root loader', () => {
       })
     );
 
-    await loader(loaderArgs({ cookie: 'mism_session=abc' }));
+    await loader(
+      loaderArgs<typeof loader>('/', {
+        headers: { cookie: 'mism_session=abc' },
+      })
+    );
 
     expect(cookies).toEqual({
       me: 'mism_session=abc',
@@ -127,7 +101,7 @@ describe('root loader', () => {
       capabilitiesOk()
     );
 
-    const { dehydratedState } = await loader(loaderArgs());
+    const { dehydratedState } = await loader(loaderArgs<typeof loader>('/'));
     const client = hydrated(dehydratedState);
 
     expect(client.getQueryState(userQueryKey)).toBeUndefined();
@@ -144,7 +118,7 @@ describe('root loader', () => {
       )
     );
 
-    const { dehydratedState } = await loader(loaderArgs());
+    const { dehydratedState } = await loader(loaderArgs<typeof loader>('/'));
     const client = hydrated(dehydratedState);
 
     expect(client.getQueryState(capabilitiesQueryKey)).toBeUndefined();

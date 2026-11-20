@@ -1,17 +1,11 @@
-import { QueryClient, dehydrate, type QueryKey } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { pendingReviewModelsQueryOptions } from '~/api/query/models';
 import { buildUser } from '~/test/factories';
 import { renderRoute } from '~/test/render';
+import { dehydratedWith } from '~/test/route';
 import * as pendingReviewsRoute from '../pending-reviews';
-
-function dehydratedWith(entries: Array<[QueryKey, unknown]>) {
-  const client = new QueryClient();
-  for (const [key, value] of entries) client.setQueryData(key, value);
-  return dehydrate(client);
-}
 
 describe('pending-reviews route', () => {
   it("renders the review queue from the loader's payload without fetching it", () => {

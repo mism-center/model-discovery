@@ -1,10 +1,3 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
-import type { ShouldRevalidateFunctionArgs } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { userRunsQueryOptions } from '~/api/query/runs';
@@ -13,46 +6,15 @@ import {
   buildRun,
   buildUser,
   buildUserRun,
+  buildUserRunsResponse,
 } from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import { errorResponse, http, server } from '~/test/server';
+import { hydrated, loaderArgs, revalidateArgs } from '~/test/route';
 import { loader, meta, shouldRevalidate } from '../runs';
 
-const USER_RUNS = {
-  runs: [buildUserRun({ run: buildRun({ status: 'completed' }) })],
-  total: 1,
-};
-
-function loaderArgs(
-  path: string,
-  { headers }: { headers?: Record<string, string> } = {}
-): Parameters<typeof loader>[0] {
-  return {
-    request: new Request(new URL(path, TEST_ORIGIN), { headers }),
-    params: {},
-    context: {},
-    unstable_pattern: '/runs',
-  };
-}
-
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
-
-function revalidateArgs(
-  from: string,
-  to: string,
-  defaultShouldRevalidate: boolean
-): ShouldRevalidateFunctionArgs {
-  return {
-    currentUrl: new URL(from, TEST_ORIGIN),
-    nextUrl: new URL(to, TEST_ORIGIN),
-    currentParams: {},
-    nextParams: {},
-    defaultShouldRevalidate,
-  };
-}
+const USER_RUNS = buildUserRunsResponse([
+  buildUserRun({ run: buildRun({ status: 'completed' }) }),
+]);
 
 const meOk = () =>
   http.get('/api/auth/me', ({ response }) => response(200).json(buildUser()));
@@ -65,7 +27,7 @@ describe('runs loader', () => {
       )
     );
 
-    const thrown = await loader(loaderArgs('/runs')).catch(
+    const thrown = await loader(loaderArgs<typeof loader>('/runs')).catch(
       (error: unknown) => error
     );
 
@@ -86,7 +48,9 @@ describe('runs loader', () => {
       })
     );
 
-    const result = await loader(loaderArgs('/runs?status=failed'));
+    const result = await loader(
+      loaderArgs<typeof loader>('/runs?status=failed')
+    );
 
     expect(statuses).toEqual([null]);
     expect(
@@ -107,7 +71,9 @@ describe('runs loader', () => {
     );
 
     await loader(
-      loaderArgs('/runs', { headers: { cookie: 'mism_session=abc' } })
+      loaderArgs<typeof loader>('/runs', {
+        headers: { cookie: 'mism_session=abc' },
+      })
     );
 
     expect(cookies).toEqual(['mism_session=abc']);
@@ -117,13 +83,11 @@ describe('runs loader', () => {
     server.use(
       meOk(),
       http.get('/api/v1/me/runs', ({ response }) =>
-        response.untyped(
-          HttpResponse.json(buildErrorResponse(), { status: 500 })
-        )
+        response.untyped(errorResponse(500))
       )
     );
 
-    const result = await loader(loaderArgs('/runs'));
+    const result = await loader(loaderArgs<typeof loader>('/runs'));
 
     expect(
       hydrated(result.dehydratedState).getQueryState(

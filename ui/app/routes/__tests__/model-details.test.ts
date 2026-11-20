@@ -1,10 +1,3 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
-import type { ShouldRevalidateFunctionArgs } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { modelDetailQueryOptions } from '~/api/query/models';
@@ -16,22 +9,22 @@ import {
   buildErrorResponse,
   buildModelDetail,
   buildResourceFile,
+  buildResourceFilesResponse,
   buildResourceSummary,
   buildRun,
   buildUser,
 } from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import {
+  hydrated,
+  loaderArgs as sharedLoaderArgs,
+  revalidateArgs,
+} from '~/test/route';
+import { errorResponse, http, server } from '~/test/server';
 import { loader, meta, shouldRevalidate } from '../model-details';
 
-type LoaderArgs = Parameters<typeof loader>[0];
 type LoaderData = Awaited<ReturnType<typeof loader>>['data'];
 
-const FILES = {
-  resource_id: 'model-1',
-  location_uri: 'irods://mism/models/model-1',
-  files: [buildResourceFile()],
-  total: 1,
-};
+const FILES = buildResourceFilesResponse([buildResourceFile()]);
 
 const RUNS = {
   model: buildResourceSummary(),
@@ -39,46 +32,25 @@ const RUNS = {
   total: 1,
 };
 
-const DOCUMENT = { 'sec-fetch-mode': 'navigate' };
-const NAVIGATION = { 'sec-fetch-mode': 'cors' };
-
 function loaderArgs(
   path: string,
   {
     params = { id: 'model-1' },
     headers,
   }: { params?: { id: string }; headers?: Record<string, string> } = {}
-): LoaderArgs {
-  return {
-    request: new Request(new URL(path, TEST_ORIGIN), { headers }),
+) {
+  return sharedLoaderArgs<typeof loader>(path, {
     params,
-    context: {},
-    unstable_pattern: '/models/:id',
-  };
+    headers,
+    pattern: '/models/:id',
+  });
 }
 
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
+const DOCUMENT = { 'sec-fetch-mode': 'navigate' };
+const NAVIGATION = { 'sec-fetch-mode': 'cors' };
 
 function metaArgs(data?: LoaderData) {
   return { data, loaderData: data } as Parameters<typeof meta>[0];
-}
-
-function revalidateArgs(
-  from: string,
-  to: string,
-  defaultShouldRevalidate: boolean
-): ShouldRevalidateFunctionArgs {
-  return {
-    currentUrl: new URL(from, TEST_ORIGIN),
-    nextUrl: new URL(to, TEST_ORIGIN),
-    currentParams: {},
-    nextParams: {},
-    defaultShouldRevalidate,
-  };
 }
 
 const baseData: LoaderData = {
@@ -107,12 +79,8 @@ const meSignedOut = () =>
     response(401).json(buildErrorResponse({ code: 'unauthenticated' }))
   );
 const notFound = () =>
-  HttpResponse.json(
-    buildErrorResponse({ code: 'not_found', detail: 'Model not found' }),
-    { status: 404 }
-  );
-const serverError = () =>
-  HttpResponse.json(buildErrorResponse(), { status: 500 });
+  errorResponse(404, { code: 'not_found', detail: 'Model not found' });
+const serverError = () => errorResponse(500);
 
 describe('model-details loader', () => {
   it('loads the model named in the URL and answers 200 with its id and name', async () => {

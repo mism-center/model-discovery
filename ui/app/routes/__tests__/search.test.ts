@@ -1,51 +1,13 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
-import type { ShouldRevalidateFunctionArgs } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { searchKeys } from '~/api/query/search';
 import { DEFAULT_SEARCH_STATE } from '~/search/state/types';
-import { buildErrorResponse, buildSearchResult } from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import { buildSearchResponse, buildSearchResult } from '~/test/factories';
+import { errorResponse, http, server } from '~/test/server';
+import { hydrated, loaderArgs, revalidateArgs } from '~/test/route';
 import { loader, meta, shouldRevalidate } from '../search';
 
-const SEARCH = { total: 1, results: [buildSearchResult()], aggs: {} };
-
-function loaderArgs(
-  path: string,
-  { headers }: { headers?: Record<string, string> } = {}
-): Parameters<typeof loader>[0] {
-  return {
-    request: new Request(new URL(path, TEST_ORIGIN), { headers }),
-    params: {},
-    context: {},
-    unstable_pattern: '/search',
-  };
-}
-
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
-
-function revalidateArgs(
-  from: string,
-  to: string,
-  defaultShouldRevalidate: boolean
-): ShouldRevalidateFunctionArgs {
-  return {
-    currentUrl: new URL(from, TEST_ORIGIN),
-    nextUrl: new URL(to, TEST_ORIGIN),
-    currentParams: {},
-    nextParams: {},
-    defaultShouldRevalidate,
-  };
-}
+const SEARCH = buildSearchResponse([buildSearchResult()]);
 
 const searchOk = () =>
   http.post('/api/v1/search', ({ response }) => response(200).json(SEARCH));
@@ -55,7 +17,7 @@ describe('search loader', () => {
     server.use(searchOk());
 
     const { dehydratedState } = await loader(
-      loaderArgs(
+      loaderArgs<typeof loader>(
         '/search?q=hiv&type=dataset&model_scales=cellular&sort=name&order=asc&offset=25&limit=10'
       )
     );
@@ -79,7 +41,9 @@ describe('search loader', () => {
   it('prefetches the default search for a bare /search', async () => {
     server.use(searchOk());
 
-    const { dehydratedState } = await loader(loaderArgs('/search'));
+    const { dehydratedState } = await loader(
+      loaderArgs<typeof loader>('/search')
+    );
     const client = hydrated(dehydratedState);
 
     expect(client.getQueryData(searchKeys.query(DEFAULT_SEARCH_STATE))).toEqual(
@@ -97,7 +61,9 @@ describe('search loader', () => {
     );
 
     await loader(
-      loaderArgs('/search', { headers: { cookie: 'mism_session=abc' } })
+      loaderArgs<typeof loader>('/search', {
+        headers: { cookie: 'mism_session=abc' },
+      })
     );
 
     expect(cookies).toEqual(['mism_session=abc']);
@@ -106,13 +72,11 @@ describe('search loader', () => {
   it('still renders when the search request fails', async () => {
     server.use(
       http.post('/api/v1/search', ({ response }) =>
-        response.untyped(
-          HttpResponse.json(buildErrorResponse(), { status: 500 })
-        )
+        response.untyped(errorResponse(500))
       )
     );
 
-    const result = await loader(loaderArgs('/search?q=hiv'));
+    const result = await loader(loaderArgs<typeof loader>('/search?q=hiv'));
 
     expect(result.dehydratedState.queries).toEqual([]);
   });

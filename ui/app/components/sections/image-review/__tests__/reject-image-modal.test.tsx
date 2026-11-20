@@ -1,14 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  buildErrorResponse,
-  buildModelDetail,
-  buildModelListItem,
-} from '~/test/factories';
+import { buildModelDetail, buildModelListItem } from '~/test/factories';
+import { deferred } from '~/test/deferred';
 import { renderWithProviders } from '~/test/render';
-import { http, server } from '~/test/server';
+import { errorResponse, http, server } from '~/test/server';
 import { RejectImageModal } from '../reject-image-modal';
 
 const model = buildModelListItem({
@@ -47,28 +43,22 @@ function failRequests() {
   server.use(
     http.post('/api/v1/models/{model_id}/image-review', ({ response }) =>
       response.untyped(
-        HttpResponse.json(
-          buildErrorResponse({
-            code: 'invalid_state_transition',
-            detail: DETAIL,
-          }),
-          { status: 400 }
-        )
+        errorResponse(400, {
+          code: 'invalid_state_transition',
+          detail: DETAIL,
+        })
       )
     )
   );
 }
 
 function holdRequests() {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const gate = deferred();
   server.use(
     http.post(
       '/api/v1/models/{model_id}/image-review',
       async ({ response }) => {
-        await gate;
+        await gate.promise;
         return response(200).json(
           buildModelDetail({
             id: 'model-1',
@@ -78,7 +68,7 @@ function holdRequests() {
       }
     )
   );
-  return release;
+  return gate.resolve;
 }
 
 async function setup() {

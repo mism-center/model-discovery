@@ -1,16 +1,20 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { HttpResponse } from 'msw';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
-  CairnsEvidenceCard,
   CairnsRecommendRequest,
   CairnsRecommendResponse,
 } from '~/api/endpoints/cairns';
-import { buildErrorResponse } from '~/test/factories';
-import { http, server } from '~/test/server';
+import { deferred } from '~/test/deferred';
+import {
+  buildChatTurn,
+  buildConversation as sharedBuildConversation,
+  buildEvidenceCard,
+  buildRecommendResponse,
+} from '~/test/factories';
+import { errorResponse, http, server } from '~/test/server';
 import { loadConversations, saveConversation } from '../chat-storage';
 import type { ChatState, ChatTurn, Conversation, TurnStatus } from '../types';
 
@@ -20,46 +24,11 @@ const DAY = 86_400_000;
 let store: typeof import('../chat-store');
 let result: { current: ChatState };
 
-function buildTurn(overrides: Partial<ChatTurn> = {}): ChatTurn {
-  return {
-    id: 'turn-1',
-    question: 'Which models cover HIV?',
-    askedAt: NOW - DAY,
-    status: 'answered',
-    answer: 'Several.',
-    ...overrides,
-  };
-}
+const buildTurn = (overrides: Partial<ChatTurn> = {}) =>
+  buildChatTurn({ askedAt: NOW - DAY, answer: 'Several.', ...overrides });
 
-function buildConversation(
-  overrides: Partial<Conversation> = {}
-): Conversation {
-  return { id: 'c1', createdAt: NOW - DAY, turns: [], ...overrides };
-}
-
-function buildEvidenceCard(
-  overrides: Partial<CairnsEvidenceCard> = {}
-): CairnsEvidenceCard {
-  return {
-    tool_id: 'biomodels_biomd0000000663',
-    name: 'Wodarz2007 - HIV/CD4 T-cell interaction',
-    source: 'BioModels',
-    score: 0,
-    snippet: '',
-    url: '',
-    ...overrides,
-  };
-}
-
-function noop() {}
-
-function deferred() {
-  let release = noop;
-  const promise = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { promise, release };
-}
+const buildConversation = (overrides: Partial<Conversation> = {}) =>
+  sharedBuildConversation({ createdAt: NOW - DAY, ...overrides });
 
 function handleRecommend({
   gate,
@@ -79,11 +48,8 @@ function handleRecommend({
         }),
       ]);
       return response(200).json(
-        responses?.shift() ?? {
-          answer: `Answer to: ${body.question}`,
-          evidence: [],
-          elapsed_seconds: 8.2,
-        }
+        responses?.shift() ??
+          buildRecommendResponse({ answer: `Answer to: ${body.question}` })
       );
     })
   );
@@ -94,13 +60,10 @@ function handleFailure() {
   server.use(
     http.post('/api/v1/cairns/recommend', ({ response }) =>
       response.untyped(
-        HttpResponse.json(
-          buildErrorResponse({
-            code: 'upstream_unavailable',
-            detail: 'CAIRNS is unavailable',
-          }),
-          { status: 502 }
-        )
+        errorResponse(502, {
+          code: 'upstream_unavailable',
+          detail: 'CAIRNS is unavailable',
+        })
       )
     )
   );
@@ -275,7 +238,7 @@ describe('hydrate', () => {
     expect(ids()).toEqual([id, 'older']);
     expect(turnAt(id).status).toBe('pending');
     expect(store.isGenerating(result.current.conversations[id])).toBe(true);
-    gate.release();
+    gate.resolve();
     await waitForStatus(id, 'answered');
   });
 
@@ -290,7 +253,7 @@ describe('hydrate', () => {
     expect(opened).toBe(id);
     expect(ids()).toEqual([id]);
     expect(turnAt(id).status).toBe('pending');
-    gate.release();
+    gate.resolve();
     await waitForStatus(id, 'answered');
   });
 });
@@ -357,7 +320,7 @@ describe('ask', () => {
       },
     ]);
     expect(store.isGenerating(result.current.conversations[id])).toBe(true);
-    gate.release();
+    gate.resolve();
     await waitForStatus(id, 'answered');
   });
 
@@ -392,7 +355,7 @@ describe('ask', () => {
       'Two models match: **Wodarz2007 - HIV/CD4 T-cell interaction [biomodels_biomd0000000663]**.';
     handleRecommend({
       responses: [
-        { answer, evidence: [buildEvidenceCard()], elapsed_seconds: 8.2 },
+        buildRecommendResponse({ answer, evidence: [buildEvidenceCard()] }),
       ],
     });
 
@@ -440,18 +403,17 @@ describe('ask', () => {
         ],
       },
     ]);
-    gate.release();
+    gate.resolve();
     await waitForStatus(id, 'answered');
   });
 
   it('stores the answer once it arrives', async () => {
     handleRecommend({
       responses: [
-        {
+        buildRecommendResponse({
           answer: 'Several.',
           evidence: [buildEvidenceCard()],
-          elapsed_seconds: 8.2,
-        },
+        }),
       ],
     });
 
@@ -500,7 +462,7 @@ describe('ask', () => {
 
     expect(returned).toBe(id);
     expect(result.current.conversations[id].turns).toHaveLength(1);
-    gate.release();
+    gate.resolve();
     await waitForStatus(id, 'answered');
     expect(bodies.map((body) => body.question)).toEqual([
       'Which models cover HIV?',
@@ -524,7 +486,7 @@ describe('ask', () => {
     );
     expect(store.isGenerating(result.current.conversations[a])).toBe(true);
     expect(store.isGenerating(result.current.conversations[b])).toBe(true);
-    gate.release();
+    gate.resolve();
     await waitForStatus(a, 'answered');
     await waitForStatus(b, 'answered');
   });
@@ -717,7 +679,7 @@ describe('retry', () => {
         { question: 'Which models cover HIV?', chat_history: [] },
       ]);
     });
-    gate.release();
+    gate.resolve();
     await waitFor(() => {
       expect(turnAt(id)).toMatchObject({
         status: 'answered',
@@ -729,12 +691,11 @@ describe('retry', () => {
   it('asking an answered turn again replaces its answer in place without replaying it', async () => {
     const { bodies } = handleRecommend({
       responses: [
-        {
+        buildRecommendResponse({
           answer: 'First answer',
           evidence: [buildEvidenceCard()],
-          elapsed_seconds: 8.2,
-        },
-        {
+        }),
+        buildRecommendResponse({
           answer: 'Second answer',
           evidence: [
             buildEvidenceCard({
@@ -743,7 +704,7 @@ describe('retry', () => {
             }),
           ],
           elapsed_seconds: 3.1,
-        },
+        }),
       ],
     });
     const id = askNow(null, 'Which models cover HIV?');
@@ -805,7 +766,7 @@ describe('retry', () => {
       status: 'failed',
       error: 'CAIRNS is unavailable',
     });
-    gate.release();
+    gate.resolve();
     await waitForStatus('c1', 'answered', 1);
     expect(bodies.map((body) => body.question)).toEqual(['q2']);
   });
@@ -903,8 +864,9 @@ describe('cancel', () => {
 
     await waitForStatus(a, 'cancelled');
     expect(turnAt(b).status).toBe('pending');
-    expect(signals[1].aborted).toBe(false);
-    gate.release();
+    const bIndex = bodies.findIndex((body) => body.question === 'B question');
+    expect(signals[bIndex].aborted).toBe(false);
+    gate.resolve();
     await waitForStatus(b, 'answered');
     expect(turnAt(a).status).toBe('cancelled');
   });

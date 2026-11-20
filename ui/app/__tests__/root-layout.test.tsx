@@ -9,12 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { capabilitiesQueryKey } from '~/api/auth/capabilities';
 import { userQueryKey, type CurrentUser } from '~/api/auth/user';
 import { getQueryClient } from '~/api/query/query-client';
-import {
-  buildCapabilities,
-  buildErrorResponse,
-  buildUser,
-} from '~/test/factories';
-import { http, server } from '~/test/server';
+import { buildCapabilities, buildUser } from '~/test/factories';
+import { authHandlers, server } from '~/test/server';
 import { Layout } from '../root';
 
 afterEach(() => getQueryClient().clear());
@@ -86,14 +82,7 @@ describe('Layout', () => {
   });
 
   it("renders the site chrome without root's loader data, as on a 404 page", async () => {
-    server.use(
-      http.get('/api/auth/me', ({ response }) =>
-        response(401).json(buildErrorResponse({ code: 'unauthenticated' }))
-      ),
-      http.get('/api/auth/capabilities', ({ response }) =>
-        response(401).json(buildErrorResponse({ code: 'unauthenticated' }))
-      )
-    );
+    server.use(...authHandlers());
     const Stub = createRoutesStub([
       {
         id: 'root',

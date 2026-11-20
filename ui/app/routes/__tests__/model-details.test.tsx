@@ -1,4 +1,3 @@
-import { QueryClient, dehydrate, type QueryKey } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -6,13 +5,8 @@ import { modelDetailQueryOptions } from '~/api/query/models';
 import { resourceFilesQueryOptions } from '~/api/query/resources';
 import { buildModelDetail, buildResourceFile } from '~/test/factories';
 import { renderRoute } from '~/test/render';
+import { dehydratedWith } from '~/test/route';
 import * as modelDetailsRoute from '../model-details';
-
-function dehydratedWith(entries: Array<[QueryKey, unknown]>) {
-  const client = new QueryClient();
-  for (const [key, value] of entries) client.setQueryData(key, value);
-  return dehydrate(client);
-}
 
 type LoaderData = Awaited<ReturnType<typeof modelDetailsRoute.loader>>['data'];
 

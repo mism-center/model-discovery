@@ -1,51 +1,20 @@
-import {
-  QueryClient,
-  hydrate,
-  type DehydratedState,
-} from '@tanstack/react-query';
-import { HttpResponse } from 'msw/http';
 import { describe, expect, it } from 'vitest';
 
-import type { AuthCapabilities } from '~/api/auth/capabilities';
 import { imageReviewQueueModelsQueryOptions } from '~/api/query/models';
 import {
-  buildCapabilities,
   buildErrorResponse,
   buildModelListItem,
+  buildModelListResponse,
   buildUser,
 } from '~/test/factories';
-import { TEST_ORIGIN, http, server } from '~/test/server';
+import { authHandlers, errorResponse, http, server } from '~/test/server';
+import { hydrated, loaderArgs } from '~/test/route';
 import { loader, meta } from '../image-review';
 
-const QUEUE = {
-  total: 1,
-  results: [buildModelListItem({ image_review_status: 'pending_image_check' })],
-};
+const QUEUE = buildModelListResponse([
+  buildModelListItem({ image_review_status: 'pending_image_check' }),
+]);
 
-function loaderArgs(
-  path: string,
-  { headers }: { headers?: Record<string, string> } = {}
-): Parameters<typeof loader>[0] {
-  return {
-    request: new Request(new URL(path, TEST_ORIGIN), { headers }),
-    params: {},
-    context: {},
-    unstable_pattern: '/image-review',
-  };
-}
-
-function hydrated(state: DehydratedState): QueryClient {
-  const client = new QueryClient();
-  hydrate(client, state);
-  return client;
-}
-
-const meOk = () =>
-  http.get('/api/auth/me', ({ response }) => response(200).json(buildUser()));
-const capabilities = (overrides: Partial<AuthCapabilities>) =>
-  http.get('/api/auth/capabilities', ({ response }) =>
-    response(200).json(buildCapabilities(overrides))
-  );
 const queueOk = () =>
   http.get('/api/v1/models', ({ response }) => response(200).json(QUEUE));
 
@@ -57,9 +26,9 @@ describe('image-review loader', () => {
       )
     );
 
-    const thrown = await loader(loaderArgs('/image-review')).catch(
-      (error: unknown) => error
-    );
+    const thrown = await loader(
+      loaderArgs<typeof loader>('/image-review')
+    ).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(302);
@@ -70,13 +39,15 @@ describe('image-review loader', () => {
 
   it('sends a signed-in user without image_checker home', async () => {
     server.use(
-      meOk(),
-      capabilities({ uploader: true, upload_reviewer: true, executor: true })
+      ...authHandlers({
+        user: buildUser(),
+        capabilities: { uploader: true, upload_reviewer: true, executor: true },
+      })
     );
 
-    const thrown = await loader(loaderArgs('/image-review')).catch(
-      (error: unknown) => error
-    );
+    const thrown = await loader(
+      loaderArgs<typeof loader>('/image-review')
+    ).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(302);
@@ -84,9 +55,15 @@ describe('image-review loader', () => {
   });
 
   it('prefetches the image review queue for an image checker under the key ImageReviewSection reads', async () => {
-    server.use(meOk(), capabilities({ image_checker: true }), queueOk());
+    server.use(
+      ...authHandlers({
+        user: buildUser(),
+        capabilities: { image_checker: true },
+      }),
+      queueOk()
+    );
 
-    const result = await loader(loaderArgs('/image-review'));
+    const result = await loader(loaderArgs<typeof loader>('/image-review'));
 
     expect(
       hydrated(result.dehydratedState).getQueryData(
@@ -98,8 +75,10 @@ describe('image-review loader', () => {
   it("forwards the visitor's cookie to the queue request", async () => {
     const cookies: Array<string | null> = [];
     server.use(
-      meOk(),
-      capabilities({ image_checker: true }),
+      ...authHandlers({
+        user: buildUser(),
+        capabilities: { image_checker: true },
+      }),
       http.get('/api/v1/models', ({ request, response }) => {
         cookies.push(request.headers.get('cookie'));
         return response(200).json(QUEUE);
@@ -107,7 +86,9 @@ describe('image-review loader', () => {
     );
 
     await loader(
-      loaderArgs('/image-review', { headers: { cookie: 'mism_session=abc' } })
+      loaderArgs<typeof loader>('/image-review', {
+        headers: { cookie: 'mism_session=abc' },
+      })
     );
 
     expect(cookies).toEqual(['mism_session=abc']);
@@ -115,16 +96,16 @@ describe('image-review loader', () => {
 
   it('still renders when the queue request fails', async () => {
     server.use(
-      meOk(),
-      capabilities({ image_checker: true }),
+      ...authHandlers({
+        user: buildUser(),
+        capabilities: { image_checker: true },
+      }),
       http.get('/api/v1/models', ({ response }) =>
-        response.untyped(
-          HttpResponse.json(buildErrorResponse(), { status: 500 })
-        )
+        response.untyped(errorResponse(500))
       )
     );
 
-    const result = await loader(loaderArgs('/image-review'));
+    const result = await loader(loaderArgs<typeof loader>('/image-review'));
 
     expect(
       hydrated(result.dehydratedState).getQueryState(
