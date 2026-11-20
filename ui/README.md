@@ -78,10 +78,11 @@ Shared helpers live in `app/test/`:
 | `errorResponse`                                                        | An error response for a status the endpoint's schema doesn't declare: `response.untyped(errorResponse(500))`.                                                 |
 | `authHandlers`                                                         | Session endpoint handlers, for code that fetches the session itself, such as route loaders.                                                                   |
 | `build*` factories                                                     | Valid API payloads and chat state; pass overrides for the fields the test is about.                                                                           |
+| `stubLocationAssign`, `installFakeTimers` (`browser`)                  | Observe full-page navigation; fake timers that Testing Library and user-event can advance.                                                                    |
 | `deferred`                                                             | A promise you settle yourself, for holding a response open to test pending states.                                                                            |
 | `loaderArgs`, `revalidateArgs`, `hydrated`, `dehydratedWith` (`route`) | Call route loaders and `shouldRevalidate` directly, read what a loader dehydrated, and build `loaderData` for `renderRoute`.                                  |
 
-The render helpers take `url` and `path` (for components that read route params), and `user` and `capabilities`, which seed the session the way the root loader does. Sessions default to signed out.
+The render helpers take `url` and `path` (for components that read route params), and `user` and `capabilities`, which seed the session the way the root loader does. Sessions default to signed out; `user: 'loading'` leaves the session unresolved. `routes` mounts more routes beside the one under test, for example a navigation target with a loader the test holds open.
 
 ```tsx
 const cancelled: string[] = [];
@@ -106,7 +107,7 @@ await waitFor(() => expect(cancelled).toEqual(['run-1']));
 - **Interact with `user`**, not `fireEvent`, and use `findBy*` for UI that appears asynchronously.
 - **Route loaders and actions run on the server.** Test them by calling them directly in a `.test.ts` file. Test the route component with `renderRoute`.
 - **One behaviour per test**, with the `it` title saying what it is (`'disables Confirm while the request is pending'`). No snapshot tests.
-- **Time.** `vi.setSystemTime` pins `Date`. Under `vi.useFakeTimers`, pass `userEventOptions: { advanceTimers: vi.advanceTimersByTime }` to the render helper.
+- **Time.** `vi.setSystemTime` pins `Date`. For fake timers in a rendering test, use `installFakeTimers()` and pass what it returns to the render helper as `userEventOptions`. Real timers, the URL and React Query's online state are restored after every test.
 - **Production by default.** `import.meta.env.DEV` is `false` in tests, so they see what users see. Opt into development-only UI with `vi.stubEnv('DEV', true)`.
 - **IndexedDB.** Give each test an empty database: `beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()))`, with `IDBFactory` from `fake-indexeddb`.
 - **Module state.** A module that keeps state at module scope (such as the chat store) leaks it between tests. Re-import it per test: `vi.resetModules()` then `await import(...)` in `beforeEach`.

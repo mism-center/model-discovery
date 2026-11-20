@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
 import { closeAll } from '@heroui/react';
+import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup } from '@testing-library/react';
 import { MotionGlobalConfig } from 'framer-motion';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 MotionGlobalConfig.skipAnimations = true;
 
@@ -19,6 +20,8 @@ Element.prototype.scrollIntoView = () => {};
 globalThis.scrollTo = () => {};
 
 afterEach(async () => {
+  // Under fake timers the flush below would never fire.
+  vi.useRealTimers();
   // Let requests the test started reach MSW before unmounting aborts them, so
   // one with no handler still fails the test.
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -27,4 +30,6 @@ afterEach(async () => {
   // HeroUI's toast queue is module state and outlives the provider.
   closeAll();
   localStorage.clear();
+  history.replaceState(null, '', '/');
+  onlineManager.setOnline(true);
 });

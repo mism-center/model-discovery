@@ -221,6 +221,48 @@ export function buildContainer(
   };
 }
 
+export function buildEntryPoint(
+  overrides: Partial<Schemas['EntryPointDTO']> = {}
+): Schemas['EntryPointDTO'] {
+  return { command: 'python run.py', purpose: '', arguments: [], ...overrides };
+}
+
+export function buildArgument(
+  overrides: Partial<Schemas['ArgumentDTO']> = {}
+): Schemas['ArgumentDTO'] {
+  return {
+    name: 'steps',
+    description: '',
+    data_type: 'string',
+    position: 0,
+    ...overrides,
+  };
+}
+
+export function buildDependency(
+  overrides: Partial<Schemas['DependencyDTO']> = {}
+): Schemas['DependencyDTO'] {
+  return {
+    name: 'numpy',
+    version_constraint: '',
+    kind: '',
+    group: '',
+    ...overrides,
+  };
+}
+
+export function buildCompute(
+  overrides: Partial<Schemas['ComputeDTO']> = {}
+): Schemas['ComputeDTO'] {
+  return { parallelism: '', typical_runtime_unit: '', ...overrides };
+}
+
+export function buildIOSlot(
+  overrides: Partial<Schemas['IOSlotDTO']> = {}
+): Schemas['IOSlotDTO'] {
+  return { name: 'input', required: true, description: '', ...overrides };
+}
+
 export function buildModelListResponse(
   results: Schemas['ModelListItem'][] = [],
   overrides: Partial<Schemas['ModelListResponse']> = {}

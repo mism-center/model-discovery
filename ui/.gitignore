@@ -10,4 +10,4 @@
 /coverage/
 
 # Stryker
-/.stryker-tmp/
+/.stryker-tmp*/
