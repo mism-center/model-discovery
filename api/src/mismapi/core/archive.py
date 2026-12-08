@@ -53,7 +53,7 @@ _CHUNK = 1024 * 1024
 _JUNK_SEGMENTS = frozenset({"__MACOSX", ".git"})
 _JUNK_BASENAMES = frozenset({".DS_Store", "Thumbs.db"})
 # Top-level names the upload flow uses next to the user's files.
-RESERVED_TOP_LEVEL = (".uploads", ".extract-", ".prev-")
+RESERVED_TOP_LEVEL = (".uploads", ".extract-")
 _SUPPORTED_ZIP_COMPRESSION = frozenset(
     {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA}
     | ({zipfile.ZIP_ZSTANDARD} if hasattr(zipfile, "ZIP_ZSTANDARD") else set())

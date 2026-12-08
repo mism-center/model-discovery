@@ -180,6 +180,30 @@ def test_corrupt_archive_is_deleted_so_a_fixed_one_can_be_uploaded(h: Harness) -
     assert h.files() == ["keep.py"]  # same name is free for the re-upload
 
 
+def test_unexpected_crash_fails_the_job_deletes_the_archive_and_frees_the_lock(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def crash(*_a: object, **_k: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("mismapi.services.archive_import.extract_archive", crash)
+    h.upload("a.zip", _zip({"a.txt": b"a"}))
+    h.extract("a.zip")
+    monkeypatch.undo()
+
+    job = h.job()
+    assert (job["state"], job["error"]["code"]) == ("failed", "extract_failed")
+    assert h.files() == []
+    h.upload("a.zip", _zip({"a.txt": b"a"}))
+    assert h.extract("a.zip").status_code == 202  # the retry is not blocked
+
+
+def test_archive_is_found_under_the_name_the_upload_hook_stored(h: Harness) -> None:
+    h.upload("my_model.zip", _zip({"a.txt": b"a"}))  # tus stored "my:model.zip" as this
+    assert h.extract("my:model.zip").status_code == 202
+    assert h.job()["state"] == "succeeded"
+
+
 # ── request checks and concurrency ───────────────────────────────────
 
 

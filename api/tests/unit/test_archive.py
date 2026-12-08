@@ -572,7 +572,7 @@ def test_names_with_control_characters_are_skipped(tmp_path: Path) -> None:
 
 
 def test_reserved_top_level_names_are_dropped(tmp_path: Path) -> None:
-    _upload(_zip({".uploads/x.info": b"{}", ".prev-1/a": b"a", "keep.txt": b"k"}), tmp_path)
+    _upload(_zip({".uploads/x.info": b"{}", ".extract-1/a": b"a", "keep.txt": b"k"}), tmp_path)
     assert _files(tmp_path) == ["keep.txt"]
 
 
