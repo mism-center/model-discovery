@@ -7,7 +7,12 @@ import {
   Input,
   Progress,
 } from '@heroui/react';
-import Uppy, { type Body, type Meta, type UppyFile } from '@uppy/core';
+import Uppy, {
+  type Body,
+  type Meta,
+  type UploadResult,
+  type UppyFile,
+} from '@uppy/core';
 import Dashboard from '@uppy/react/dashboard';
 import Tus from '@uppy/tus';
 import { useQueryClient } from '@tanstack/react-query';
@@ -237,6 +242,85 @@ async function importFromGitHub(
   return res.json() as Promise<GitHubImportApiResponse>;
 }
 
+/** Uploads the gateway extracts (it detects the real format from content). */
+const ARCHIVE_SUFFIXES = [
+  '.zip',
+  '.tar',
+  '.tar.gz',
+  '.tgz',
+  '.tar.bz2',
+  '.tbz2',
+  '.tar.xz',
+  '.txz',
+];
+
+function isArchiveName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return ARCHIVE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+}
+
+/** Mirrors `ArchiveExtractJob` in api/src/mismapi/schemas/archive_import.py. */
+type ArchiveExtractJob = {
+  job_id: string;
+  state: 'running' | 'succeeded' | 'failed';
+  error?: { code: string; detail: string } | null;
+};
+
+const EXTRACT_POLL_MS = 2000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Extract an uploaded archive into the model's files and wait for it.
+ * The gateway runs it in the background, so this starts it and polls.
+ */
+async function extractArchive(
+  modelId: string,
+  filename: string,
+  isCurrent: () => boolean
+): Promise<void> {
+  const url = `${apiOrigin()}/api/v1/models/${encodeURIComponent(modelId)}/upload/extract`;
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename }),
+  });
+  if (!res.ok) {
+    throw new Error(
+      await readApiErrorDetail(res, `Extracting ${filename} failed`)
+    );
+  }
+
+  let job = (await res.json()) as ArchiveExtractJob;
+  const jobId = job.job_id;
+  let failedChecks = 0;
+  while (job.state === 'running' && isCurrent()) {
+    await sleep(EXTRACT_POLL_MS);
+    // One failed check (network blip) doesn't mean the job failed: retry a few.
+    const poll = await fetch(url, { credentials: 'include' }).catch(() => null);
+    if (!poll?.ok) {
+      failedChecks += 1;
+      if (failedChecks < 5) continue;
+      throw new Error(
+        poll
+          ? await readApiErrorDetail(poll, 'Extraction status failed')
+          : 'Lost contact with the server while extracting.'
+      );
+    }
+    failedChecks = 0;
+    job = (await poll.json()) as ArchiveExtractJob;
+    if (job.job_id !== jobId) {
+      throw new Error('Another extraction replaced this one.');
+    }
+  }
+  if (job.state === 'failed') {
+    throw new Error(job.error?.detail ?? `Extracting ${filename} failed.`);
+  }
+}
+
 export function meta() {
   return [
     { title: 'Model Upload | MISM' },
@@ -376,6 +460,13 @@ const GITHUB_STEPS: StepDef[] = [
   { key: 'monitoring', label: 'Monitor annotation' },
 ];
 
+const ARCHIVE_STEPS: StepDef[] = [
+  { key: 'Initializing', label: 'Upload archive' },
+  { key: 'importing', label: 'Extract archive' },
+  { key: 'annotating', label: 'Initiate annotation run' },
+  { key: 'monitoring', label: 'Monitor annotation' },
+];
+
 const STEP_ORDER: WorkflowStep[] = [
   'Initializing',
   'importing',
@@ -429,6 +520,21 @@ export default function TusTest() {
   const [mode, setMode] = useState<'file' | 'github'>('github');
   const [githubUrl, setGithubUrl] = useState('');
   const [workflowStep, setWorkflowStep] = useState<WorkflowStep>('idle');
+  const [workflowSource, setWorkflowSource] = useState<'github' | 'archive'>(
+    'github'
+  );
+  // Uppy listeners are registered once; the ref holds the latest handler.
+  const onUploadCompleteRef = useRef<
+    (result: UploadResult<Meta, Record<string, never>>) => void
+  >(() => {});
+  // Bumped per archive workflow and on unmount; an older run stops polling.
+  const runIdRef = useRef(0);
+  // Archives uploaded but not yet extracted, kept across batches: a retry's
+  // `complete` event lists only the retried files. Maps file id to its name
+  // and the model it was uploaded to.
+  const pendingArchivesRef = useRef(
+    new Map<string, { name: string; modelId: string }>()
+  );
   const [failedStep, setFailedStep] = useState<WorkflowStep>('idle');
   const [registeredModelId, setRegisteredModelId] = useState('');
   const [importError, setImportError] = useState('');
@@ -506,6 +612,17 @@ export default function TusTest() {
       upsert(file, { status: 'error', error: error?.message ?? String(error) });
     });
 
+    instance.on('upload-success', (file) => {
+      const modelId = file?.meta.resource_id as string | undefined;
+      if (file?.name && modelId && isArchiveName(file.name)) {
+        pendingArchivesRef.current.set(file.id, { name: file.name, modelId });
+      }
+    });
+
+    instance.on('complete', (result) => {
+      onUploadCompleteRef.current(result);
+    });
+
     instance.on('file-removed', (file) => {
       setFiles((prev) => {
         const next = { ...prev };
@@ -517,6 +634,7 @@ export default function TusTest() {
     setUppy(instance);
 
     return () => {
+      runIdRef.current += 1;
       instance.destroy();
     };
   }, []);
@@ -597,6 +715,7 @@ export default function TusTest() {
     const url = githubUrl.trim();
     if (!name || !url) return;
 
+    setWorkflowSource('github');
     setImportError('');
     setRegisteredModelId('');
     setAnnotationStatus('');
@@ -634,12 +753,67 @@ export default function TusTest() {
     }
   }
 
+  // After an upload batch with archives: extract them, then the same steps as
+  // a GitHub import (annotate, then monitor).
+  async function handleUploadComplete(
+    result: UploadResult<Meta, Record<string, never>>
+  ) {
+    if ((result.failed?.length ?? 0) > 0) return; // retry first
+    const modelId = result.successful?.[0]?.meta.resource_id as
+      | string
+      | undefined;
+    // Only this model's archives; others stay queued for their own model.
+    const archives: string[] = [];
+    for (const [id, pending] of pendingArchivesRef.current) {
+      if (pending.modelId !== modelId) continue;
+      archives.push(pending.name);
+      pendingArchivesRef.current.delete(id);
+    }
+    if (!modelId || archives.length === 0) return;
+    const run = ++runIdRef.current;
+    const isCurrent = () => runIdRef.current === run;
+
+    setWorkflowSource('archive');
+    setImportError('');
+    setRegisteredModelId(modelId);
+    setAnnotationStatus('');
+    setRawFiles([]);
+    setOutputFiles(null);
+    setFailedStep('idle');
+
+    let activeStep: WorkflowStep = 'importing';
+    try {
+      setWorkflowStep('importing');
+      for (const name of archives) {
+        if (!isCurrent()) return;
+        await extractArchive(modelId, name, isCurrent);
+      }
+      if (!isCurrent()) return;
+      activeStep = 'annotating';
+      setWorkflowStep('annotating');
+      await initiateAnnotation(modelId);
+      setAnnotationStatus('annotating');
+      setWorkflowStep('monitoring');
+    } catch (error: unknown) {
+      if (!isCurrent()) return;
+      setFailedStep(activeStep);
+      setImportError(error instanceof Error ? error.message : String(error));
+      setWorkflowStep('error');
+    }
+  }
+  onUploadCompleteRef.current = (result) => {
+    void handleUploadComplete(result);
+  };
+
   const fileList = Object.values(files);
+  const workflowSteps =
+    workflowSource === 'github' ? GITHUB_STEPS : ARCHIVE_STEPS;
   const isRunning =
     workflowStep === 'Initializing' ||
     workflowStep === 'importing' ||
     workflowStep === 'annotating' ||
     workflowStep === 'monitoring';
+  const isBusy = isRunning || fileList.some((f) => f.status === 'uploading');
 
   return (
     <main className="container mx-auto p-6 flex flex-col gap-6 max-w-4xl min-h-dvh">
@@ -717,7 +891,7 @@ export default function TusTest() {
               />
               <Button
                 color="primary"
-                isDisabled={!modelName.trim() || !githubUrl.trim() || isRunning}
+                isDisabled={!modelName.trim() || !githubUrl.trim() || isBusy}
                 isLoading={isRunning}
                 onPress={() => void handleGitHubImport()}
               >
@@ -725,7 +899,92 @@ export default function TusTest() {
               </Button>
             </CardBody>
           </Card>
+        </>
+      ) : (
+        <>
+          {/* Existing TUS file upload */}
+          <Card shadow="sm">
+            <CardBody className="flex flex-col gap-3">
+              <Input
+                label="Model name"
+                placeholder="Name for the model to reuse or create"
+                value={modelName}
+                onValueChange={setModelName}
+                description="Required before upload. The page reuses an existing exact-name match when found; otherwise it creates a model before requesting upload tokens."
+              />
+            </CardBody>
+          </Card>
 
+          <Card shadow="sm">
+            <CardBody>
+              {uppy ? (
+                <Dashboard
+                  uppy={uppy}
+                  proudlyDisplayPoweredByUppy={false}
+                  disabled={isRunning}
+                  note="Add files, enter a model name, then Upload. The page reuses or creates the model, then sets resource_id and upload_token from the gateway right before tus runs."
+                  height={420}
+                />
+              ) : (
+                <div className="p-8 text-center text-default-500">
+                  Initializing uploader…
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {fileList.length > 0 && (
+            <Card shadow="sm">
+              <CardHeader className="flex flex-col items-start gap-0">
+                <h2 className="text-lg font-medium">Upload progress</h2>
+                <p className="text-xs text-default-500">
+                  {fileList.length} file{fileList.length === 1 ? '' : 's'}
+                </p>
+              </CardHeader>
+              <CardBody className="flex flex-col gap-4">
+                {fileList.map((f) => (
+                  <div key={f.id} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-medium truncate">{f.name}</span>
+                        <span className="text-xs text-default-500 truncate">
+                          resource_id: <code>{f.resourceId || '—'}</code> ·{' '}
+                          {formatBytes(f.size)}
+                        </span>
+                      </div>
+                      <Chip
+                        size="sm"
+                        color={statusColor(f.status)}
+                        variant={f.status === 'complete' ? 'solid' : 'flat'}
+                      >
+                        {f.status === 'complete' ? 'uploaded' : f.status}
+                      </Chip>
+                    </div>
+                    <Progress
+                      aria-label={`Upload progress for ${f.name}`}
+                      value={f.progress}
+                      color={statusColor(f.status)}
+                      size="sm"
+                    />
+                    {f.status === 'complete' && f.uploadUrl && (
+                      <span className="text-xs text-success-600 truncate">
+                        URL: <code>{f.uploadUrl}</code>
+                      </span>
+                    )}
+                    {f.status === 'error' && f.error && (
+                      <span className="text-xs text-danger-600">{f.error}</span>
+                    )}
+                  </div>
+                ))}
+              </CardBody>
+            </Card>
+          )}
+        </>
+      )}
+
+      {/* Workflow progress: GitHub import, or an archive upload */}
+      {(mode === 'github' || workflowSource === 'archive') && (
+        <>
           {/* Step progress */}
           {workflowStep !== 'idle' && (
             <Card shadow="sm">
@@ -733,7 +992,7 @@ export default function TusTest() {
                 <h2 className="text-lg font-medium">Workflow progress</h2>
               </CardHeader>
               <CardBody className="flex flex-col gap-3">
-                {GITHUB_STEPS.map((step) => {
+                {workflowSteps.map((step) => {
                   const color = stepChipColor(
                     step.key,
                     workflowStep,
@@ -918,85 +1177,6 @@ export default function TusTest() {
             <Card shadow="sm" className="border-danger-200 bg-danger-50">
               <CardBody>
                 <span className="text-sm text-danger-700">{importError}</span>
-              </CardBody>
-            </Card>
-          )}
-        </>
-      ) : (
-        <>
-          {/* Existing TUS file upload */}
-          <Card shadow="sm">
-            <CardBody className="flex flex-col gap-3">
-              <Input
-                label="Model name"
-                placeholder="Name for the model to reuse or create"
-                value={modelName}
-                onValueChange={setModelName}
-                description="Required before upload. The page reuses an existing exact-name match when found; otherwise it creates a model before requesting upload tokens."
-              />
-            </CardBody>
-          </Card>
-
-          <Card shadow="sm">
-            <CardBody>
-              {uppy ? (
-                <Dashboard
-                  uppy={uppy}
-                  proudlyDisplayPoweredByUppy={false}
-                  note="Add files, enter a model name, then Upload. The page reuses or creates the model, then sets resource_id and upload_token from the gateway right before tus runs."
-                  height={420}
-                />
-              ) : (
-                <div className="p-8 text-center text-default-500">
-                  Initializing uploader…
-                </div>
-              )}
-            </CardBody>
-          </Card>
-
-          {fileList.length > 0 && (
-            <Card shadow="sm">
-              <CardHeader className="flex flex-col items-start gap-0">
-                <h2 className="text-lg font-medium">Upload progress</h2>
-                <p className="text-xs text-default-500">
-                  {fileList.length} file{fileList.length === 1 ? '' : 's'}
-                </p>
-              </CardHeader>
-              <CardBody className="flex flex-col gap-4">
-                {fileList.map((f) => (
-                  <div key={f.id} className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-medium truncate">{f.name}</span>
-                        <span className="text-xs text-default-500 truncate">
-                          resource_id: <code>{f.resourceId || '—'}</code> ·{' '}
-                          {formatBytes(f.size)}
-                        </span>
-                      </div>
-                      <Chip
-                        size="sm"
-                        color={statusColor(f.status)}
-                        variant={f.status === 'complete' ? 'solid' : 'flat'}
-                      >
-                        {f.status === 'complete' ? 'uploaded' : f.status}
-                      </Chip>
-                    </div>
-                    <Progress
-                      aria-label={`Upload progress for ${f.name}`}
-                      value={f.progress}
-                      color={statusColor(f.status)}
-                      size="sm"
-                    />
-                    {f.status === 'complete' && f.uploadUrl && (
-                      <span className="text-xs text-success-600 truncate">
-                        URL: <code>{f.uploadUrl}</code>
-                      </span>
-                    )}
-                    {f.status === 'error' && f.error && (
-                      <span className="text-xs text-danger-600">{f.error}</span>
-                    )}
-                  </div>
-                ))}
               </CardBody>
             </Card>
           )}
