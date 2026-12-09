@@ -2,3 +2,5 @@
 build
 node_modules
 README.md
+coverage
+.stryker-tmp*
