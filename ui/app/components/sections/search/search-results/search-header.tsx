@@ -11,12 +11,19 @@ const SORT_OPTIONS: Array<{ key: SortField; label: string }> = [
   { key: 'name', label: 'Name' },
 ];
 
-export function SearchResultsHeader() {
-  const { state, data, isCompact, setResourceType, setSort } = useSearch();
+interface SearchResultsHeaderProps {
+  /**
+   * Result count for the active tab; hidden while undefined. No way right now
+   * to get per-tab counts unless both models and dataset queries are
+   * maintained simultaneously.
+   */
+  total: number | undefined;
+}
 
-  // No way right now to get per-tab counts unless both models and dataset queries
-  // are maintained simultaneously.
-  const activeTotal = data?.total;
+export function SearchResultsHeader({
+  total: activeTotal,
+}: SearchResultsHeaderProps) {
+  const { state, isCompact, setResourceType, setSort } = useSearch();
 
   return (
     <div>

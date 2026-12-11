@@ -5,14 +5,15 @@ export {
   searchResources,
   type SearchRequest,
   type SearchResponse,
-  type SearchFilter,
   type SearchSort,
   type SearchResultItem,
+  type SearchRecord,
+  type SearchResultRun,
   type AggResult,
   type AggBucket,
 } from './endpoints/search';
 
-export { type Author, type Publication } from './types';
+export { type Publication } from './types';
 
 export {
   executeModelRun,

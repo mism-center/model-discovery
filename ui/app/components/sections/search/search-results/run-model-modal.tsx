@@ -230,9 +230,8 @@ export function RunModelModal({
   // approved, distinct from — and reachable even after — the can_execute
   // pre-check RunControls already applies (UI-Phase 3-A gates *who* can
   // launch; this gates *whether the model itself is ready to*). Undefined
-  // (search-originated launches, see RunnableModel's comment) is treated as
-  // not blocked — best-effort, since the server remains the authoritative
-  // check either way.
+  // (reruns, see RunnableModel's comment) is treated as not blocked —
+  // best-effort, since the server remains the authoritative check either way.
   const imageRejected = model.image_review_status === 'image_rejected';
   const imagePending = model.image_review_status === 'pending_image_check';
   const imageBlocked = imageRejected || imagePending;
@@ -241,8 +240,8 @@ export function RunModelModal({
   // only approved models are executable. Non-approved models are only visible
   // to their owner (model_visible_to enforces it), so this block is reachable
   // only by an owner whose metadata hasn't been approved yet. Undefined
-  // (search-originated launches) is treated as not blocked — the search gate
-  // already enforces approved-only, so those launches are always unblocked.
+  // (search-originated launches) is treated as not blocked — the gateway only
+  // attaches run data to approved models, so those launches are always unblocked.
   const registrationBlocked =
     model.registration_status !== undefined &&
     model.registration_status !== 'approved';

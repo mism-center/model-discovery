@@ -116,7 +116,14 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List Models */
+    /**
+     * List Models
+     * @description Models the caller may see, newest first.
+     *
+     *     Visible: approved models, the caller's own, and for reviewers every model
+     *     waiting on them (``upload_reviewer``: ``pending_review``; ``image_checker``:
+     *     ``pending_image_check``).
+     */
     get: operations['list_models_api_v1_models_get'];
     put?: never;
     /** Create Model */
@@ -148,8 +155,8 @@ export interface paths {
      *
      *     Anonymous reads are allowed for approved models only. Anything still in
      *     draft / annotating / pending_review / rejected is visible solely to its
-     *     owner, matching the gate the search path already applies — so an
-     *     unapproved model's characterization can't be read by url-guessing. The
+     *     owner, so an unapproved model's characterization can't be read by
+     *     url-guessing. The
      *     uploader keeps polling their own draft because ``create_model`` stores
      *     ``owner = principal.subject``.
      */
@@ -618,7 +625,10 @@ export interface paths {
     put?: never;
     /**
      * Search Resources
-     * @description Full-text search across models and datasets with filters and aggregations.
+     * @description Search every catalog CAIRNS indexes, MDSC included.
+     *
+     *     Request and response follow CAIRNS ``POST /search``. Each result also carries
+     *     ``run``: the caller's run data for an MDSC model, or null.
      */
     post: operations['search_resources_api_v1_search_post'];
     delete?: never;
@@ -651,6 +661,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/search-records': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search Records
+     * @description Every approved resource whose version is active, as CAIRNS search records.
+     *
+     *     The whole set in one response, for CAIRNS to poll. Send the last ``ETag`` as
+     *     ``If-None-Match`` to get ``304`` while nothing has changed.
+     */
+    get: operations['search_records_api_v1_search_records_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/healthz': {
     parameters: {
       query?: never;
@@ -672,17 +705,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** AggBucketDTO */
-    AggBucketDTO: {
-      /** Key */
-      key: string;
-      /** Count */
-      count: number;
-    };
-    /** AggResultDTO */
-    AggResultDTO: {
+    /** Agg */
+    Agg: {
       /** Buckets */
-      buckets: components['schemas']['AggBucketDTO'][];
+      buckets: components['schemas']['Bucket'][];
+      /** Truncated */
+      truncated: boolean;
+    };
+    /** AggSpec */
+    AggSpec: {
+      /** Size */
+      size?: components['schemas']['Size'] | null;
     };
     /** AnnotateRunResponse */
     AnnotateRunResponse: {
@@ -746,6 +779,17 @@ export interface components {
       /** Executor */
       executor: boolean;
     };
+    /** Author */
+    Author: {
+      /** Name */
+      name: string;
+      /** Orcid */
+      orcid?: string | null;
+      /** Affiliation */
+      affiliation?: string | null;
+      /** Role */
+      role?: string | null;
+    };
     /** AuthorDTO */
     AuthorDTO: {
       /** Name */
@@ -802,6 +846,15 @@ export interface components {
     Body_upload_resource_file_api_v1_resources__resource_id__files_post: {
       /** File */
       file: string;
+    };
+    /** Bucket */
+    Bucket: {
+      /** Key */
+      key: boolean | string;
+      /** Label */
+      label: string;
+      /** Count */
+      count: number;
     };
     /** CairnsCitationDTO */
     CairnsCitationDTO: {
@@ -1106,6 +1159,13 @@ export interface components {
        */
       required: boolean;
     };
+    /** DateRange */
+    DateRange: {
+      /** Gte */
+      gte?: string | null;
+      /** Lte */
+      lte?: string | null;
+    };
     /** DependencyDTO */
     DependencyDTO: {
       /** Name */
@@ -1314,6 +1374,16 @@ export interface components {
         [key: string]: unknown;
       } | null;
     };
+    /**
+     * ImageReviewStatus
+     * @description Dockerfile/image vetting workflow for models that ship a container recipe.
+     * @enum {string}
+     */
+    ImageReviewStatus:
+      | 'not_applicable'
+      | 'pending_image_check'
+      | 'image_approved'
+      | 'image_rejected';
     /** InitialConditionDTO */
     InitialConditionDTO: {
       /** Name */
@@ -1339,6 +1409,14 @@ export interface components {
     LogoutResponse: {
       /** End Session Url */
       end_session_url?: string | null;
+    };
+    /**
+     * MdscFields
+     * @description Only the MDSC fields search filters or facets on; display and run-time data comes from the MDSC gateway.
+     */
+    MdscFields: {
+      /** Runnable */
+      runnable?: boolean | null;
     };
     /**
      * MetadataPackageFile
@@ -1450,9 +1528,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /**
@@ -1491,6 +1569,8 @@ export interface components {
        * @default
        */
       source_revision: string;
+      /** Source Alternative Identifiers */
+      source_alternative_identifiers?: string[];
       /** Metadata */
       metadata?: {
         [key: string]: unknown;
@@ -1545,9 +1625,9 @@ export interface components {
        */
       short_description: string;
       /** Model Class */
-      model_class?: string[];
+      model_class?: components['schemas']['TermDTO'][];
       /** Formalism */
-      formalism?: string[];
+      formalism?: components['schemas']['TermDTO'][];
       /**
        * Determinism
        * @default unknown
@@ -1566,15 +1646,15 @@ export interface components {
       /** Multiscale */
       multiscale?: boolean | null;
       /** Infectious Agents */
-      infectious_agents?: string[];
+      infectious_agents?: components['schemas']['TermDTO'][];
       /** Health Conditions */
-      health_conditions?: string[];
+      health_conditions?: components['schemas']['TermDTO'][];
       /** Biological Processes */
-      biological_processes?: string[];
+      biological_processes?: components['schemas']['TermDTO'][];
       /** Molecular Entities */
-      molecular_entities?: string[];
+      molecular_entities?: components['schemas']['TermDTO'][];
       /** Proteins Genes */
-      proteins_genes?: string[];
+      proteins_genes?: components['schemas']['TermDTO'][];
       /**
        * Execution Status
        * @default
@@ -1655,9 +1735,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /**
@@ -1696,6 +1776,8 @@ export interface components {
        * @default
        */
       source_revision: string;
+      /** Source Alternative Identifiers */
+      source_alternative_identifiers?: string[];
       /**
        * Execution Ref
        * @default
@@ -1812,6 +1894,17 @@ export interface components {
        */
       biological_meaning: string;
     };
+    /** Publication */
+    Publication: {
+      /** Title */
+      title?: string | null;
+      /** Doi */
+      doi?: string | null;
+      /** Pmid */
+      pmid?: string | null;
+      /** Url */
+      url?: string | null;
+    };
     /** PublicationDTO */
     PublicationDTO: {
       /** Title */
@@ -1858,9 +1951,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /** Authors */
@@ -1953,9 +2046,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /**
@@ -2010,9 +2103,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /** Authors */
@@ -2125,9 +2218,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /**
@@ -2166,6 +2259,8 @@ export interface components {
        * @default
        */
       source_revision: string;
+      /** Source Alternative Identifiers */
+      source_alternative_identifiers?: string[];
       /** Metadata */
       metadata?: {
         [key: string]: unknown;
@@ -2271,6 +2366,18 @@ export interface components {
       total: number;
     };
     /**
+     * ResourceRegistrationStatus
+     * @description AI-augmented registration workflow: upload -> annotate -> review -> approve.
+     * @enum {string}
+     */
+    ResourceRegistrationStatus:
+      | 'draft'
+      | 'annotating'
+      | 'annotation_failed'
+      | 'pending_review'
+      | 'rejected'
+      | 'approved';
+    /**
      * ResourceSummaryItem
      * @description Lightweight summary of a Resource for embedding inside run detail responses.
      */
@@ -2321,9 +2428,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[];
       /** Organisms */
-      organisms?: string[];
+      organisms?: components['schemas']['TermDTO'][];
       /** Domains */
-      domains?: string[];
+      domains?: components['schemas']['TermDTO'][];
       /** Date Published */
       date_published?: string | null;
       /**
@@ -2369,6 +2476,12 @@ export interface components {
        */
       updated_at: string;
     };
+    /**
+     * ResourceVersionStatus
+     * @description Version lifecycle: is this the current version of the resource?
+     * @enum {string}
+     */
+    ResourceVersionStatus: 'active' | 'superseded' | 'archived';
     /**
      * ReviewContainerImageRequest
      * @description An IMAGE_CHECK holder's approve/reject decision on a
@@ -2480,33 +2593,165 @@ export interface components {
      * @enum {string}
      */
     RunStatus: 'registered' | 'running' | 'completed' | 'failed' | 'cancelled';
-    /** SearchFilterDTO */
-    SearchFilterDTO: {
-      /** Field */
-      field: string;
+    /** SearchRecord */
+    SearchRecord: {
       /**
-       * Op
+       * Id
+       * @description <catalog>:<id in that catalog>
+       */
+      id: string;
+      /** Catalogs */
+      catalogs: string[];
+      /**
+       * Resource Type
        * @enum {string}
        */
-      op: 'eq' | 'in' | 'overlap' | 'contains' | 'gte' | 'lte';
-      /** Value */
-      value: unknown;
+      resource_type: 'model' | 'dataset' | 'tool';
+      /** Url */
+      url?: string | null;
+      /**
+       * Alternate Ids
+       * @default []
+       */
+      alternate_ids: string[];
+      /** Name */
+      name: string;
+      /** Short Description */
+      short_description?: string | null;
+      /** Description */
+      description?: string | null;
+      /** Version */
+      version?: string | null;
+      /** License */
+      license?: string | null;
+      /**
+       * Authors
+       * @default []
+       */
+      authors: components['schemas']['Author'][];
+      /**
+       * Publications
+       * @default []
+       */
+      publications: components['schemas']['Publication'][];
+      /** Source Repository */
+      source_repository?: string | null;
+      /** Source Identifier */
+      source_identifier?: string | null;
+      /** Source Url */
+      source_url?: string | null;
+      /** Source Revision */
+      source_revision?: string | null;
+      mdsc?: components['schemas']['MdscFields'] | null;
+      /**
+       * Languages
+       * @default []
+       */
+      languages: string[];
+      /**
+       * Format Tags
+       * @default []
+       */
+      format_tags: string[];
+      /** Size Bytes */
+      size_bytes?: number | null;
+      /**
+       * Organisms
+       * @default []
+       */
+      organisms: components['schemas']['Term'][];
+      /**
+       * Topics
+       * @default []
+       */
+      topics: components['schemas']['Term'][];
+      /**
+       * Infectious Agents
+       * @default []
+       */
+      infectious_agents: components['schemas']['Term'][];
+      /**
+       * Health Conditions
+       * @default []
+       */
+      health_conditions: components['schemas']['Term'][];
+      /**
+       * Biological Processes
+       * @default []
+       */
+      biological_processes: components['schemas']['Term'][];
+      /**
+       * Molecular Entities
+       * @default []
+       */
+      molecular_entities: components['schemas']['Term'][];
+      /**
+       * Proteins Genes
+       * @default []
+       */
+      proteins_genes: components['schemas']['Term'][];
+      /**
+       * Model Class
+       * @default []
+       */
+      model_class: components['schemas']['Term'][];
+      /**
+       * Formalism
+       * @default []
+       */
+      formalism: components['schemas']['Term'][];
+      /**
+       * Model Scales
+       * @default []
+       */
+      model_scales: string[];
+      /** Determinism */
+      determinism?: string | null;
+      /** Time Dynamics */
+      time_dynamics?: string | null;
+      /** Spatial */
+      spatial?: string | null;
+      /** Multiscale */
+      multiscale?: boolean | null;
+      /** Date Published */
+      date_published?: string | null;
+      /** Created At */
+      created_at?: string | null;
+      /** Updated At */
+      updated_at?: string | null;
     };
     /** SearchRequest */
     SearchRequest: {
       /**
-       * Query
-       * @description Full-text search query
+       * Mode
+       * @default keyword
+       * @enum {string}
        */
+      mode: 'keyword' | 'semantic';
+      /** Query */
       query?: string | null;
-      /** Filters */
-      filters?: components['schemas']['SearchFilterDTO'][];
+      /**
+       * Filters
+       * @default {}
+       */
+      filters: {
+        [key: string]:
+          | (boolean | string)[]
+          | components['schemas']['DateRange'];
+      };
       /**
        * Aggs
-       * @description Fields to aggregate
+       * @default {}
        */
-      aggs?: string[];
-      sort?: components['schemas']['SearchSortDTO'];
+      aggs: {
+        [key: string]: components['schemas']['AggSpec'];
+      };
+      /**
+       * @default {
+       *       "field": "_score"
+       *     }
+       */
+      sort: components['schemas']['SortSpec'];
       /**
        * Limit
        * @default 25
@@ -2518,144 +2763,57 @@ export interface components {
        */
       offset: number;
     };
-    /** SearchResponse */
-    SearchResponse: {
+    /** SearchResponseWithRun */
+    SearchResponseWithRun: {
       /** Total */
       total: number;
       /** Results */
-      results: components['schemas']['SearchResultItem'][];
-      /** Aggs */
-      aggs?: {
-        [key: string]: components['schemas']['AggResultDTO'];
+      results: components['schemas']['SearchResultWithRun'][];
+      /**
+       * Aggs
+       * @default {}
+       */
+      aggs: {
+        [key: string]: components['schemas']['Agg'];
       };
     };
-    /** SearchResultItem */
-    SearchResultItem: {
-      /** Id */
-      id: string;
-      /** Name */
-      name: string;
-      /** Resource Type */
-      resource_type: string;
-      /** Location Uri */
-      location_uri: string;
-      /**
-       * Description
-       * @default
-       */
-      description: string;
-      /**
-       * Version
-       * @default
-       */
-      version: string;
-      /** Status */
-      status: string;
-      /**
-       * Owner
-       * @default
-       */
-      owner: string;
+    /**
+     * SearchResultRun
+     * @description What the caller needs to launch an MDSC model from a search result.
+     */
+    SearchResultRun: {
+      /** Can Execute */
+      can_execute: boolean;
       /** Execution Type */
-      execution_type?: string | null;
+      execution_type: string | null;
       /** Env Build Status */
       env_build_status: string;
-      /**
-       * Execution Ref
-       * @default
-       */
-      execution_ref: string;
-      io_spec?: components['schemas']['IOSpecDTO'] | null;
+      /** Image Review Status */
+      image_review_status: string;
+      io_spec: components['schemas']['IOSpecDTO'] | null;
       /** Entry Points */
-      entry_points?: components['schemas']['EntryPointDTO'][];
-      /** Containers */
-      containers?: components['schemas']['ContainerDTO'][];
-      /** Format Tags */
-      format_tags?: string[];
-      /** Authors */
-      authors?: components['schemas']['AuthorDTO'][];
-      /**
-       * Organization
-       * @default
-       */
-      organization: string;
-      /**
-       * Contact Email
-       * @default
-       */
-      contact_email: string;
-      /** Publications */
-      publications?: components['schemas']['PublicationDTO'][];
-      /** Funding */
-      funding?: string[];
-      /** Organisms */
-      organisms?: string[];
-      /** Domains */
-      domains?: string[];
-      /** Model Scales */
-      model_scales?: string[];
-      /** Date Published */
-      date_published?: string | null;
-      /**
-       * Digest Sha256
-       * @default
-       */
-      digest_sha256: string;
-      /** Size Bytes */
-      size_bytes?: number | null;
-      /** External Ids */
-      external_ids?: {
-        [key: string]: string;
-      };
-      /**
-       * License
-       * @default
-       */
-      license: string;
-      /**
-       * Source Repository
-       * @default
-       */
-      source_repository: string;
-      /**
-       * Source Identifier
-       * @default
-       */
-      source_identifier: string;
-      /**
-       * Source Url
-       * @default
-       */
-      source_url: string;
-      /**
-       * Source Revision
-       * @default
-       */
-      source_revision: string;
-      /** Metadata */
-      metadata?: {
-        [key: string]: unknown;
-      };
-      /**
-       * Created At
-       * Format: date-time
-       */
-      created_at: string;
-      /**
-       * Updated At
-       * Format: date-time
-       */
-      updated_at: string;
-      /** Score */
-      score?: number | null;
-      /**
-       * Can Execute
-       * @default false
-       */
-      can_execute: boolean;
+      entry_points: components['schemas']['EntryPointDTO'][];
     };
-    /** SearchSortDTO */
-    SearchSortDTO: {
+    /** SearchResultWithRun */
+    SearchResultWithRun: {
+      record: components['schemas']['SearchRecord'];
+      /**
+       * Score
+       * @description Orders results within one response; null when there is no query.
+       */
+      score: number | null;
+      /**
+       * Why Matched
+       * @default []
+       */
+      why_matched: string[];
+      /** @description Null for results outside MDSC or no longer approved in it, and for every result when the gateway's lookup fails or runs out of time. */
+      run: components['schemas']['SearchResultRun'] | null;
+    };
+    /** Size */
+    Size: number;
+    /** SortSpec */
+    SortSpec: {
       /**
        * Field
        * @default _score
@@ -2664,10 +2822,9 @@ export interface components {
       field: '_score' | 'name' | 'created_at' | 'updated_at';
       /**
        * Order
-       * @default desc
-       * @enum {string}
+       * @description Defaults to asc for name, desc otherwise.
        */
-      order: 'asc' | 'desc';
+      order?: ('asc' | 'desc') | null;
     };
     /**
      * SubmitContainerImageRequest
@@ -2693,6 +2850,20 @@ export interface components {
        * @default
        */
       registry: string;
+    };
+    /** Term */
+    Term: {
+      /** Label */
+      label: string;
+      /** Curie */
+      curie?: string | null;
+    };
+    /** TermDTO */
+    TermDTO: {
+      /** Label */
+      label: string;
+      /** Curie */
+      curie?: string | null;
     };
     /** TestSpecDTO */
     TestSpecDTO: {
@@ -2722,9 +2893,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[] | null;
       /** Organisms */
-      organisms?: string[] | null;
+      organisms?: components['schemas']['TermDTO'][] | null;
       /** Domains */
-      domains?: string[] | null;
+      domains?: components['schemas']['TermDTO'][] | null;
       /** Date Published */
       date_published?: string | null;
       /** Authors */
@@ -2769,9 +2940,9 @@ export interface components {
       /** Model Scales */
       model_scales?: string[] | null;
       /** Organisms */
-      organisms?: string[] | null;
+      organisms?: components['schemas']['TermDTO'][] | null;
       /** Domains */
-      domains?: string[] | null;
+      domains?: components['schemas']['TermDTO'][] | null;
       /** Date Published */
       date_published?: string | null;
       /** Authors */
@@ -3050,9 +3221,13 @@ export interface operations {
         /** @description Model scales (any must match) */
         scales?: string[] | null;
         /** @description Exact match on registration status */
-        registration_status?: string | null;
+        registration_status?:
+          | components['schemas']['ResourceRegistrationStatus']
+          | null;
         /** @description Exact match on image review status */
-        image_review_status?: string | null;
+        image_review_status?: components['schemas']['ImageReviewStatus'] | null;
+        /** @description Exact match on version status */
+        version_status?: components['schemas']['ResourceVersionStatus'];
         limit?: number;
         offset?: number;
       };
@@ -4110,7 +4285,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['SearchResponse'];
+          'application/json': components['schemas']['SearchResponseWithRun'];
         };
       };
       /** @description Validation Error */
@@ -4145,6 +4320,44 @@ export interface operations {
         content: {
           'application/json': components['schemas']['CairnsRecommendResponse'];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HTTPValidationError'];
+        };
+      };
+    };
+  };
+  search_records_api_v1_search_records_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        'if-none-match'?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SearchRecord'][];
+        };
+      };
+      /** @description The caller's copy, named by If-None-Match, is current. */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Validation Error */
       422: {

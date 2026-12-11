@@ -1,9 +1,9 @@
 import type { ModelDetailResponse } from '~/api/endpoints/models';
 import {
-  ChipList,
   Field,
   SectionAbsence,
   SectionCard,
+  TermChipList,
   hasItems,
 } from './primitives';
 
@@ -34,34 +34,34 @@ export function BiologySection({ model }: { model: ModelDetailResponse }) {
       {hasContent ? (
         <dl className="grid gap-5 sm:grid-cols-2">
           <Field label="Organisms">
-            <ChipList values={model.organisms} facet="organisms" />
+            <TermChipList terms={model.organisms} facet="organisms" />
           </Field>
           <Field label="Infectious agents">
-            <ChipList
-              values={model.infectious_agents}
+            <TermChipList
+              terms={model.infectious_agents}
               facet="infectious_agents"
             />
           </Field>
           <Field label="Health conditions">
-            <ChipList
-              values={model.health_conditions}
+            <TermChipList
+              terms={model.health_conditions}
               facet="health_conditions"
             />
           </Field>
           <Field label="Biological processes">
-            <ChipList
-              values={model.biological_processes}
+            <TermChipList
+              terms={model.biological_processes}
               facet="biological_processes"
             />
           </Field>
           <Field label="Molecular entities">
-            <ChipList
-              values={model.molecular_entities}
+            <TermChipList
+              terms={model.molecular_entities}
               facet="molecular_entities"
             />
           </Field>
           <Field label="Proteins / genes">
-            <ChipList values={model.proteins_genes} facet="proteins_genes" />
+            <TermChipList terms={model.proteins_genes} facet="proteins_genes" />
           </Field>
         </dl>
       ) : (

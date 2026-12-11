@@ -1,13 +1,12 @@
 export type ResourceType = 'model' | 'dataset';
 
 /**
- * Widget type, which determines both the UI rendering and the operator we
- * translate to when building the API request. Mirrors the 3 shapes of
- * `SearchFilterDTO.value` we actually need:
+ * Widget type, which determines both the UI rendering and the shape of the
+ * facet's entry in `SearchRequest.filters`:
  *
- *   - `terms`    → array-valued, compiled to `overlap` (any match).
- *   - `toggle`   → boolean, compiled to `eq` (only sent when true).
- *   - `range`    → {from, to}, compiled to a `gte` + `lte` pair on the same field.
+ *   - `terms`    → the selected bucket keys (any match).
+ *   - `toggle`   → `[true]`, only sent when on.
+ *   - `range`    → {from, to}, compiled to `{gte, lte}`.
  */
 export type FacetWidget = 'terms' | 'toggle' | 'range';
 
@@ -22,7 +21,7 @@ export type SortOrder = 'asc' | 'desc';
 export interface SearchState {
   /** Full-text query. */
   query: string;
-  /** Which tab is active. Compiled to a resource_type eq filter. */
+  /** Which tab is active. Compiled to the resource_type filter. */
   resourceType: ResourceType;
   facets: Record<string, FacetValue>;
   sortField: SortField;

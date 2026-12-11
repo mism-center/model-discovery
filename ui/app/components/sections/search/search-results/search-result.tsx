@@ -2,9 +2,9 @@ import cn from 'classnames';
 import { Button } from '@heroui/react';
 import { BookmarkIcon } from '@heroicons/react/24/outline';
 import {
+  ArrowTopRightOnSquareIcon,
   CalendarIcon,
   CircleStackIcon,
-  UserIcon,
 } from '@heroicons/react/16/solid';
 import { DocumentIcon } from '@heroicons/react/24/solid';
 import { QuotationMarkIcon } from '@sidekickicons/react/16/solid';
@@ -16,24 +16,83 @@ import { formatBytes, formatMonthYear } from '~/utils/format';
 import { AuthorListTooltip } from './author-list-tooltip';
 import { RunControls } from './run-controls';
 
+const MDSC_ID_PREFIX = 'mdsc:';
+
 interface SearchResultProps {
   result: SearchResultItem;
 }
 
 export function SearchResult({ result }: SearchResultProps) {
-  // Only models have a details page today; datasets stay unlinked until a
-  // dataset details route exists.
-  const isModel = result.resource_type !== 'dataset';
-  const detailsPath = isModel ? `/models/${result.id}` : undefined;
+  const { record, run } = result;
+  const isModel = record.resource_type !== 'dataset';
+  const mdscId = record.id.startsWith(MDSC_ID_PREFIX)
+    ? record.id.slice(MDSC_ID_PREFIX.length)
+    : undefined;
+  // An MDSC model opens its details page; MDSC datasets stay unlinked until a
+  // dataset details route exists. Other catalogs link to their own page.
+  let detailsPath: string | undefined;
+  let externalUrl: string | undefined;
+  if (mdscId) {
+    if (isModel) detailsPath = `/models/${mdscId}`;
+  } else if (record.url) {
+    externalUrl = record.url;
+  }
 
-  const formatTags = result.format_tags ?? [];
-  const authors = result.authors ?? [];
-  const publications = result.publications ?? [];
-  const executable = result.env_build_status === 'runnable';
+  const formatTags = record.format_tags;
+  const authors = record.authors;
+  const publications = record.publications;
+  const executable = record.mdsc?.runnable === true;
 
   // Prefer the dedicated publication date when available; fall back to the
   // row's created_at so we can at least render something otherwise.
-  const displayDate = result.date_published ?? result.created_at;
+  const displayDate = record.date_published ?? record.created_at;
+
+  const titleText = (
+    <span
+      className={cn(
+        'relative inline-block',
+        'after:absolute after:w-full after:h-0.5 after:-bottom-px after:left-0',
+        'after:bg-primary after:content-[""]',
+        'after:scale-x-0 after:origin-right after:transition-transform after:duration-150 after:ease-in-out',
+        'group-hover:after:scale-x-100 group-hover:after:origin-left',
+        'after:delay-0 group-hover:after:delay-150'
+      )}
+    >
+      {record.name}
+    </span>
+  );
+  // Covers the whole card, so clicking anywhere in it opens the link. The
+  // action buttons sit above it via `relative z-10`.
+  const cardOverlay = (
+    <span className="absolute inset-0 z-0" aria-hidden="true" />
+  );
+
+  let title: React.ReactNode = record.name;
+  if (detailsPath) {
+    title = (
+      <Link to={detailsPath} className="outline-none">
+        {cardOverlay}
+        {titleText}
+      </Link>
+    );
+  } else if (externalUrl) {
+    title = (
+      <a
+        href={externalUrl}
+        target="_blank"
+        rel="noreferrer noopener"
+        className="outline-none"
+      >
+        {cardOverlay}
+        {titleText}
+        <ArrowTopRightOnSquareIcon
+          className="inline size-4 ml-1.5 align-baseline"
+          aria-hidden="true"
+        />{' '}
+        <span className="sr-only">(opens in a new tab)</span>
+      </a>
+    );
+  }
 
   return (
     <div
@@ -54,13 +113,13 @@ export function SearchResult({ result }: SearchResultProps) {
           <div className="flex items-center flex-wrap gap-x-3 gap-y-3 min-h-8 mb-1">
             <div className="flex flex-wrap items-center gap-2">
               <ExecutionPill executable={executable} />
-              <SourcePill repository={result.source_repository} />
+              <SourcePill repository={record.source_repository} />
             </div>
           </div>
         )}
 
         {/*
-         * Title. Deliberately *not* `relative`: the overlay below is
+         * Title. Deliberately *not* `relative`: the title's `cardOverlay` is
          * `absolute inset-0`, so it resolves against the nearest positioned
          * ancestor — and while that was this `h3` (which is `w-fit`) the overlay
          * only ever covered the title text, not the card. The underline's
@@ -68,39 +127,19 @@ export function SearchResult({ result }: SearchResultProps) {
          * that counts.
          */}
         <h3 className="w-fit text-xl font-bold font-headline text-primary">
-          {detailsPath ? (
-            <Link to={detailsPath} className="outline-none">
-              {/* Covers the whole card, so clicking anywhere in it opens details.
-                  The action buttons sit above it via `relative z-10`. */}
-              <span className="absolute inset-0 z-0" aria-hidden="true" />
-              <span
-                className={cn(
-                  'relative inline-block',
-                  'after:absolute after:w-full after:h-0.5 after:-bottom-px after:left-0',
-                  'after:bg-primary after:content-[""]',
-                  'after:scale-x-0 after:origin-right after:transition-transform after:duration-150 after:ease-in-out',
-                  'group-hover:after:scale-x-100 group-hover:after:origin-left',
-                  'after:delay-0 group-hover:after:delay-150'
-                )}
-              >
-                {result.name}
-              </span>
-            </Link>
-          ) : (
-            result.name
-          )}
+          {title}
         </h3>
 
         {/* Description */}
-        {result.description && (
+        {record.description && (
           <p className="text-sm text-default-800 line-clamp-2 mt-2 leading-relaxed">
-            {result.description}
+            {record.description}
           </p>
         )}
 
-        {result.model_scales?.length || result.domains?.length ? (
+        {record.model_scales.length > 0 || record.topics.length > 0 ? (
           <div className="flex flex-wrap items-center gap-2 mt-3">
-            {result.model_scales?.map((scale) => (
+            {record.model_scales.map((scale) => (
               <span
                 key={scale}
                 className={cn(
@@ -111,15 +150,15 @@ export function SearchResult({ result }: SearchResultProps) {
                 {scale}
               </span>
             ))}
-            {result.domains?.map((domain) => (
+            {record.topics.map((topic) => (
               <span
-                key={domain}
+                key={topic.curie ?? topic.label}
                 className={cn(
                   'px-2 py-0.5 rounded-xs text-[10px] font-bold uppercase tracking-tighter',
                   'bg-default-200 text-default-900/90'
                 )}
               >
-                {domain}
+                {topic.label}
               </span>
             ))}
           </div>
@@ -133,20 +172,13 @@ export function SearchResult({ result }: SearchResultProps) {
               'text-[11px] text-default-800 uppercase tracking-tight'
             )}
           >
-            {authors.length > 0 ? (
-              <AuthorListTooltip authors={authors} />
-            ) : (
-              result.owner && (
-                <div className="flex items-center gap-1.5 font-medium text-primary">
-                  <UserIcon className="size-3.5" />
-                  <span>{result.owner}</span>
-                </div>
-              )
+            <AuthorListTooltip authors={authors} />
+            {displayDate && (
+              <div className="flex items-center gap-1.5">
+                <CalendarIcon className="size-3.5" />
+                <span>{formatMonthYear(displayDate)}</span>
+              </div>
             )}
-            <div className="flex items-center gap-1.5">
-              <CalendarIcon className="size-3.5" />
-              <span>{formatMonthYear(displayDate)}</span>
-            </div>
             {formatTags.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <DocumentIcon className="size-3.5" />
@@ -155,10 +187,10 @@ export function SearchResult({ result }: SearchResultProps) {
                 </span>
               </div>
             )}
-            {typeof result.size_bytes === 'number' && (
+            {typeof record.size_bytes === 'number' && (
               <div className="flex items-center gap-1.5">
                 <CircleStackIcon className="size-3.5" />
-                {formatBytes(result.size_bytes)}
+                {formatBytes(record.size_bytes)}
               </div>
             )}
             {publications.length > 0 && (
@@ -181,13 +213,13 @@ export function SearchResult({ result }: SearchResultProps) {
           variant="flat"
           size="sm"
           isIconOnly
-          aria-label={`Bookmark ${result.name}`}
+          aria-label={`Bookmark ${record.name}`}
           className={cn(
             'bg-transparent rounded-lg hover:opacity-100! active:opacity-90!',
             'text-primary hover:bg-primary hover:text-white'
           )}
           onPress={() =>
-            console.log('bookmark', result.resource_type, result.id)
+            console.log('bookmark', record.resource_type, record.id)
           }
         >
           <BookmarkIcon className="size-5" />
@@ -200,7 +232,9 @@ export function SearchResult({ result }: SearchResultProps) {
          * every comparable result list treats the row itself as the link. That
          * leaves the row one action, which is the consequential one.
          */}
-        {executable && <RunControls model={result} />}
+        {run && mdscId && (
+          <RunControls model={{ ...run, id: mdscId, name: record.name }} />
+        )}
       </div>
     </div>
   );

@@ -1,47 +1,41 @@
-import type { SearchFilter, SearchRequest } from '~/api';
-import {
-  NATIVE_SOURCE_KEY,
-  SOURCE_FACET_FIELD,
-  facetsForResourceType,
-  type FacetConfig,
-} from './facets.config';
+import type { SearchRequest } from '~/api';
+import { facetsForResourceType } from './facets.config';
 import type { FacetValue, SearchState } from './types';
 
+/** CAIRNS's maximum `aggs[field].size`; the sidebar lists every bucket it gets. */
+const AGG_SIZE = 100;
+
+type SearchFilterValue = SearchRequest['filters'][string];
+
 /**
- * Compile a typed SearchState into the API's SearchRequest DTO.
+ * Compile a typed SearchState into the CAIRNS SearchRequest.
  *
  * Rules:
- *  - The active tab becomes a `resource_type eq <tab>` filter.
- *  - Each facet value compiles to one or two SearchFilterDTOs:
- *      terms  → { op: <facet.termsOp>, value: string[] }
- *               (`overlap` for array-valued backend fields, `in` for scalars —
- *                declared per-facet in facets.config.ts)
- *      toggle → { op: 'eq', value: true }  (only when true)
- *      range  → { op: 'gte', ... } and/or { op: 'lte', ... }
- *  - `aggs` requests buckets for every facet visible on the active tab, so
- *    the sidebar always has counts to render. Range facets are skipped —
- *    the backend's term aggregation doesn't apply to date fields and
- *    we don't render bucket lists for ranges anyway.
+ *  - The active tab becomes `filters.resource_type: [<tab>]`.
+ *  - Each facet value compiles to `filters[<field>]`:
+ *      terms  → the selected bucket keys (any match)
+ *      toggle → [true]  (only when true)
+ *      range  → { gte?, lte? }
+ *  - `aggs` requests buckets for every terms facet visible on the active tab,
+ *    so the sidebar always has counts to render. Toggles and ranges render no
+ *    bucket list, so they request none.
  */
 export function buildSearchRequest(state: SearchState): SearchRequest {
-  const visibleFacets = facetsForResourceType(state.resourceType);
+  const filters: SearchRequest['filters'] = {
+    resource_type: [state.resourceType],
+  };
+  const aggs: SearchRequest['aggs'] = {};
 
-  const filters: SearchFilter[] = [
-    { field: 'resource_type', op: 'eq', value: state.resourceType },
-  ];
-
-  for (const facet of visibleFacets) {
+  for (const facet of facetsForResourceType(state.resourceType)) {
     if (facet.uiOnly) continue;
+    if (facet.widget === 'terms') aggs[facet.field] = { size: AGG_SIZE };
     const value = state.facets[facet.id];
-    if (!value) continue;
-    filters.push(...compileFacetFilter(facet, value));
+    const filter = value && compileFacetFilter(value);
+    if (filter) filters[facet.field] = filter;
   }
 
-  const aggs = visibleFacets
-    .filter((facet) => facet.widget !== 'range' && !facet.uiOnly)
-    .map((facet) => facet.field);
-
-  const request: SearchRequest = {
+  return {
+    mode: 'keyword',
     query: state.query || null,
     filters,
     aggs,
@@ -49,36 +43,22 @@ export function buildSearchRequest(state: SearchState): SearchRequest {
     offset: state.offset,
     limit: state.limit,
   };
-
-  return request;
 }
 
-function compileFacetFilter(
-  facet: FacetConfig,
-  value: FacetValue
-): SearchFilter[] {
-  const { field } = facet;
+function compileFacetFilter(value: FacetValue): SearchFilterValue | undefined {
   switch (value.kind) {
     case 'terms': {
-      if (value.values.length === 0) return [];
-      const op = facet.termsOp ?? 'overlap';
-      // `MISM` is a UI-only key standing in for the empty `source_repository`
-      // an upload carries; the column really does store `''`.
-      const values =
-        field === SOURCE_FACET_FIELD
-          ? value.values.map((v) => (v === NATIVE_SOURCE_KEY ? '' : v))
-          : value.values;
-      return [{ field, op, value: values }];
+      return value.values.length > 0 ? value.values : undefined;
     }
     case 'toggle': {
-      if (!value.value) return [];
-      return [{ field, op: 'eq', value: true }];
+      return value.value ? [true] : undefined;
     }
     case 'range': {
-      const out: SearchFilter[] = [];
-      if (value.from) out.push({ field, op: 'gte', value: value.from });
-      if (value.to) out.push({ field, op: 'lte', value: value.to });
-      return out;
+      if (!value.from && !value.to) return undefined;
+      return {
+        ...(value.from ? { gte: value.from } : {}),
+        ...(value.to ? { lte: value.to } : {}),
+      };
     }
   }
 }

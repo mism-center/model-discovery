@@ -21,6 +21,7 @@ export type TestSpecDTO = components['schemas']['TestSpecDTO'];
 export type IODetailDTO = components['schemas']['IODetailDTO'];
 export type ContactDTO = components['schemas']['ContactDTO'];
 export type RelatedResourceDTO = components['schemas']['RelatedResourceDTO'];
+export type TermDTO = components['schemas']['TermDTO'];
 export type ReviewMetadataPackageRequest =
   components['schemas']['ReviewMetadataPackageRequest'];
 export type SubmitContainerImageRequest =
@@ -30,9 +31,9 @@ export type ReviewContainerImageRequest =
 
 export async function listModels(
   options: {
-    registration_status?: string;
+    registration_status?: components['schemas']['ResourceRegistrationStatus'];
     owner?: string;
-    image_review_status?: string;
+    image_review_status?: components['schemas']['ImageReviewStatus'];
     client?: ApiClientType;
     signal?: AbortSignal;
   } = {}

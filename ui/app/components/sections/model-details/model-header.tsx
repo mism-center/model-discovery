@@ -15,7 +15,13 @@ import {
 import { CompactBreadcrumbs } from '~/components/layout/breadcrumbs';
 import { RunControls } from '~/components/sections/search/search-results/run-controls';
 import { ModelByline } from './model-byline';
-import { Chip, OVERVIEW_TITLE, hasItems, sectionId } from './primitives';
+import {
+  Chip,
+  OVERVIEW_TITLE,
+  hasItems,
+  sectionId,
+  termKey,
+} from './primitives';
 
 /**
  * Sign-in affordance for an anonymous visitor looking at an executable model.
@@ -140,8 +146,8 @@ export function ModelHeader({ model }: { model: ModelDetailResponse }) {
                 </Chip>
               ))}
               {model.domains?.map((d) => (
-                <Chip key={d} facet="domains">
-                  {d}
+                <Chip key={termKey(d)} facet="topics" value={termKey(d)}>
+                  {d.label}
                 </Chip>
               ))}
             </div>

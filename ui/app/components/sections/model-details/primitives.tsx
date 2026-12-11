@@ -2,6 +2,7 @@ import cn from 'classnames';
 import { Link } from 'react-router';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
 
+import type { TermDTO } from '~/api/endpoints/models';
 import { NotRecorded } from '~/components/common/definition-field';
 import { getFacetConfig } from '~/search/state/facets.config';
 import { useSectionCollapse } from './section-collapse';
@@ -221,7 +222,8 @@ export {
  */
 export function facetSearchLink(
   facetId: string,
-  value: string
+  value: string,
+  displayValue = value
 ): { href: string; label: string } | undefined {
   const facet = getFacetConfig(facetId);
   if (!facet || facet.widget !== 'terms') return undefined;
@@ -232,7 +234,7 @@ export function facetSearchLink(
     href: `/search?${params.toString()}`,
     // The chip's own text is just the value, so on its own it would announce as
     // an unexplained link. Naming the facet says what the link will do.
-    label: `Search models where ${facet.label} includes ${value}`,
+    label: `Search models where ${facet.label} includes ${displayValue}`,
   };
 }
 
@@ -293,8 +295,9 @@ export function Chip({
   /** The raw value to filter on. Defaults to `children` when it is a string. */
   value?: string;
 }) {
-  const term = value ?? (typeof children === 'string' ? children : undefined);
-  const link = facet && term ? facetSearchLink(facet, term) : undefined;
+  const text = typeof children === 'string' ? children : undefined;
+  const term = value ?? text;
+  const link = facet && term ? facetSearchLink(facet, term, text) : undefined;
   const resolvedTone: ChipTone = tone ?? (link ? 'primary' : 'neutral');
 
   const className = cn(
@@ -341,6 +344,36 @@ export function ChipList({
       {values.map((v) => (
         <Chip key={v} tone={tone} facet={facet}>
           {v}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/** A term's search bucket key: CAIRNS keys term buckets by CURIE, else label. */
+export function termKey(term: TermDTO): string {
+  return term.curie || term.label;
+}
+
+/**
+ * `ChipList` for ontology terms: each chip shows the term's label and, given a
+ * `facet`, filters on its bucket key.
+ */
+export function TermChipList({
+  terms,
+  facet,
+}: {
+  terms: TermDTO[] | null | undefined;
+  facet: string;
+}) {
+  if (!terms || terms.length === 0) {
+    return <NotRecorded />;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {terms.map((term) => (
+        <Chip key={termKey(term)} facet={facet} value={termKey(term)}>
+          {term.label}
         </Chip>
       ))}
     </div>

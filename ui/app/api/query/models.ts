@@ -20,6 +20,9 @@ export const modelKeys = {
   annotationPackage: (modelId: string) =>
     [...modelKeys.all, 'annotation-package', modelId] as const,
   pendingReview: () => [...modelKeys.all, 'pending-review'] as const,
+  // Under `pendingReview()` so invalidating the queue refreshes it too.
+  ownPendingReview: (userId: string) =>
+    [...modelKeys.pendingReview(), userId] as const,
   imageReviewQueue: () => [...modelKeys.all, 'image-review-queue'] as const,
   pendingImageReview: (userId: string) =>
     [...modelKeys.all, 'pending-image-review', userId] as const,
@@ -83,6 +86,22 @@ export function pendingReviewModelsQueryOptions(client?: ApiClientType) {
     queryKey: modelKeys.pendingReview(),
     queryFn: ({ signal }) =>
       listModels({ registration_status: 'pending_review', client, signal }),
+  });
+}
+
+/**
+ * The current user's own models pending metadata review, for the owner-facing
+ * "Annotation Review" section embedded in search results.
+ */
+export function ownPendingReviewModelsQueryOptions(userId: string) {
+  return queryOptions<ModelListResponse>({
+    queryKey: modelKeys.ownPendingReview(userId),
+    queryFn: ({ signal }) =>
+      listModels({
+        registration_status: 'pending_review',
+        owner: userId,
+        signal,
+      }),
   });
 }
 

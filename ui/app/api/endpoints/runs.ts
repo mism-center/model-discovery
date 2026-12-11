@@ -19,8 +19,9 @@ export type UserRunItem = components['schemas']['UserRunItem'];
 
 /**
  * The subset of a model the launch affordances (RunControls / RunModelModal)
- * actually read. Both `SearchResultItem` and `ModelDetailResponse` satisfy it,
- * so either can drive a launch without coupling the components to one shape.
+ * actually read. `ModelDetailResponse`, a search result's `run` (with the
+ * record's id and name) and a run's `ResourceSummaryItem` all satisfy it, so
+ * any of them can drive a launch without coupling the components to one shape.
  */
 /**
  * The subset of a model the launch flow needs.
@@ -34,30 +35,22 @@ export type UserRunItem = components['schemas']['UserRunItem'];
  * client-side.
  */
 export type RunnableModel = Pick<
-  components['schemas']['SearchResultItem'],
-  | 'id'
-  | 'name'
-  | 'execution_type'
-  | 'io_spec'
-  | 'entry_points'
-  | 'owner'
-  | 'can_execute'
+  components['schemas']['ModelDetailResponse'],
+  'id' | 'name' | 'execution_type' | 'io_spec' | 'entry_points' | 'can_execute'
 > & {
   /**
    * Backs `RunModelModal`'s image-review blocking message (MISM-291).
-   * Optional, not `Pick`'d, because `SearchResultItem` doesn't carry this
-   * field at all — a known backend/schema gap (see UI-Phase 1-C's deferred
-   * finding: list/search views don't surface it). `undefined` is treated
-   * the same as `'not_applicable'` — unknown, so don't block on it.
+   * Optional because a rerun's `ResourceSummaryItem` doesn't carry it.
+   * `undefined` is treated the same as `'not_applicable'` — unknown, so don't
+   * block on it.
    */
   image_review_status?: string;
   /**
    * Backs `RunModelModal`'s registration-review blocking message (MISM-291).
-   * Optional, not `Pick`'d, because `SearchResultItem` doesn't carry this
-   * field — search results are always `approved` (the search gate in
-   * `RegistryService.search` forces `registration_status=approved` on every
-   * query), so there is nothing to block there. `undefined` is treated as
-   * not blocked (best-effort); the server-side `validate_registration_approved`
+   * Optional because neither a search result's `run` nor a rerun's
+   * `ResourceSummaryItem` carries it; the gateway only attaches `run` to
+   * approved models, so there is nothing to block there. `undefined` is treated
+   * as not blocked (best-effort); the server-side `validate_registration_approved`
    * check in `prepare_run` remains authoritative either way.
    */
   registration_status?: string;

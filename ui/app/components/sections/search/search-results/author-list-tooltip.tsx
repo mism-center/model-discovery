@@ -2,9 +2,13 @@ import { Divider, Tooltip } from '@heroui/react';
 import { UserIcon } from '@heroicons/react/16/solid';
 import pluralize from 'pluralize';
 
-import type { Author } from '~/api';
+import type { SearchRecord } from '~/api';
 
-export function AuthorListTooltip({ authors }: { authors: Author[] }) {
+export function AuthorListTooltip({
+  authors,
+}: {
+  authors: SearchRecord['authors'];
+}) {
   if (authors.length === 0) return null;
 
   return (
