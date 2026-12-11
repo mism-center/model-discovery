@@ -15,6 +15,7 @@ from mismapi.schemas.registry import (
     entry_point_to_dto,
     io_spec_to_dto,
     pub_to_dto,
+    term_to_dto,
 )
 
 
@@ -36,8 +37,8 @@ def resource_summary(r: Resource) -> ResourceSummaryItem:
         publications=[pub_to_dto(p) for p in r.publications],
         funding=list(r.funding),
         model_scales=list(r.model_scales),
-        organisms=list(r.organisms),
-        domains=list(r.domains),
+        organisms=[term_to_dto(t) for t in r.organisms],
+        domains=[term_to_dto(t) for t in r.domains],
         date_published=r.date_published,
         digest_sha256=r.digest_sha256,
         size_bytes=r.size_bytes,

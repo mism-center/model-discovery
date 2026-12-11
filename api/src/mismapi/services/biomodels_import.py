@@ -11,6 +11,10 @@ overwrites them from the package the agent produces, so a value set at import
 would be discarded. The exceptions are ``date_published``, ``digest_sha256`` and
 ``size_bytes``: approve does not touch those, so import is their only writer.
 
+An import is identified by the model's submission accession (``MODEL…``),
+whichever id the caller entered; a curated model's ``BIOMD…`` id is kept as an
+alternative identifier.
+
 ``format_tags`` is left empty despite also surviving approve. The archive is
 OMEX, but its contents are not — a single import carries SBML, SED-ML, CellML,
 MATLAB and more — so tagging the resource from the container format alone would
@@ -26,6 +30,7 @@ import json
 import logging
 import shutil
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from mism_registry.resource import Resource
@@ -75,7 +80,9 @@ async def import_biomodels_model(
 ) -> ImportedModel:
     """Register ``model_id`` from BioModels and start its annotation run.
 
-    The duplicate check runs before the download so a re-import costs one cheap
+    The record comes first: it names the submission accession the duplicate check
+    and the download key on, and says whether the model is released at all. The
+    duplicate check runs before the download so a re-import costs one cheap
     query rather than a full archive fetch. It is a read-then-write with no
     unique index behind it — ``uq_resources_source`` covers approved rows and
     this registers a DRAFT — so a caller racing themselves lands two drafts of
@@ -89,10 +96,25 @@ async def import_biomodels_model(
             detail=f"'{model_id}' is not a BioModels model id.",
         )
 
-    await _reject_duplicate(registry, principal, normalized)
-
     record = await biomodels.get_model(normalized)
-    archive = await biomodels.download_archive(normalized)
+    if not record.curation_status:
+        raise APIError(
+            status_code=400,
+            code="biomodels_not_released",
+            detail=f"{normalized} has not been released by BioModels.",
+        )
+    submission_id = normalize_model_id(record.submission_id)
+    if submission_id is None:
+        raise APIError(
+            status_code=502,
+            code="biomodels_invalid_response",
+            detail=f"BioModels returned no submission id for {normalized}.",
+        )
+    publication_id = normalize_model_id(record.publication_id)
+
+    await _reject_duplicate(registry, principal, submission_id)
+
+    archive = await biomodels.download_archive(submission_id)
 
     resource = await registry.create_model(
         principal,
@@ -102,11 +124,14 @@ async def import_biomodels_model(
         # nothing has built an image. The annotator sets it at approve time.
         execution_type=None,
         version=INITIAL_VERSION,
-        date_published=record.first_published.date() if record.first_published else None,
+        date_published=_first_submitted(record),
         digest_sha256=hashlib.sha256(archive.content).hexdigest(),
         size_bytes=len(archive.content),
         source_repository=SOURCE_REPOSITORY,
-        source_identifier=normalized,
+        source_identifier=submission_id,
+        source_alternative_identifiers=(
+            [publication_id] if publication_id and publication_id != submission_id else []
+        ),
         source_url=record.url,
         source_revision=archive.revision,
     )
@@ -123,7 +148,7 @@ async def import_biomodels_model(
         await _refetch_faulty(
             biomodels,
             working_tree,
-            model_id=normalized,
+            model_id=submission_id,
             record=record,
             max_concurrency=settings.biomodels_max_concurrency,
         )
@@ -143,7 +168,7 @@ async def import_biomodels_model(
     logger.info(
         "biomodels_import model_id=%s source_identifier=%s revision=%s files=%d bytes=%d",
         resource.id,
-        normalized,
+        submission_id,
         archive.revision,
         extracted.file_count,
         extracted.total_bytes,
@@ -159,10 +184,19 @@ async def import_biomodels_model(
     )
 
 
+def _first_submitted(record: BioModelsRecordDTO) -> date | None:
+    """Submission date of the model's earliest revision."""
+    revisions = (
+        [r for r in record.history.revisions if r.version is not None] if record.history else []
+    )
+    first = min(revisions, key=lambda r: r.version or 0, default=None)
+    return first.submitted.date() if first and first.submitted else None
+
+
 async def _reject_duplicate(
     registry: RegistryService,
     principal: AuthenticatedPrincipal,
-    normalized: str,
+    submission_id: str,
 ) -> None:
     """Refuse an import of a model already visible to this caller.
 
@@ -176,7 +210,7 @@ async def _reject_duplicate(
         r
         for r in registry.find_by_source(
             repository=SOURCE_REPOSITORY,
-            identifiers=[normalized],
+            identifiers=[submission_id],
         )
         if await registry.can_view_model(principal, resource=r)
     ]
@@ -187,11 +221,11 @@ async def _reject_duplicate(
     raise APIError(
         status_code=409,
         code="biomodels_already_imported",
-        detail=f"{normalized} is already in the registry as model {match.id}.",
+        detail=f"{submission_id} is already in the registry as model {match.id}.",
         meta={
             "model_id": match.id,
             "registration_status": match.registration_status.value,
-            "source_identifier": normalized,
+            "source_identifier": submission_id,
         },
     )
 

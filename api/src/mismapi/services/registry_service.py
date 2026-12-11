@@ -9,8 +9,10 @@ import yaml
 from mism_registry import (
     InvalidStateTransitionError,
     ResourceNotFoundError,
+    ResourcePage,
     ResourceType,
     RunStatus,
+    Visibility,
     find_resources,
     get_model_run_details,
     prepare_run,
@@ -24,24 +26,17 @@ from mism_registry import (
 from mism_registry import (
     ValidationError as RegistryValidationError,
 )
-from mism_registry.backends.postgres import PostgresRegistry
 from mism_registry.enums import (
     EnvBuildStatus,
     ExecutionType,
     ImageReviewStatus,
     ResourceRegistrationStatus,
+    ResourceVersionStatus,
 )
 from mism_registry.protocol import Registry
 from mism_registry.resource import Resource
 from mism_registry.run import Run
 from mism_registry.run_detail import ModelRunSummary
-from mism_registry.search import (
-    AGGREGATABLE_FIELDS,
-    FILTERABLE_FIELDS,
-    FieldFilter,
-    SearchQuery,
-    SearchResult,
-)
 from mism_registry.types import (
     Author,
     Container,
@@ -50,6 +45,7 @@ from mism_registry.types import (
     IOSpec,
     Output,
     Publication,
+    Term,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -197,13 +193,14 @@ class RegistryService:
         publications: list[Publication] | None = None,
         funding: list[str] | None = None,
         model_scales: list[str] | None = None,
-        organisms: list[str] | None = None,
-        domains: list[str] | None = None,
+        organisms: list[Term] | None = None,
+        domains: list[Term] | None = None,
         date_published: date | None = None,
         source_repository: str = "",
         source_identifier: str = "",
         source_url: str = "",
         source_revision: str = "",
+        source_alternative_identifiers: list[str] | None = None,
     ) -> Resource:
         await self._authz.assert_uploader(principal)
         try:
@@ -236,6 +233,7 @@ class RegistryService:
                 source_identifier=source_identifier,
                 source_url=source_url,
                 source_revision=source_revision,
+                source_alternative_identifiers=source_alternative_identifiers or [],
             )
             # MISM-291: grant ownership + the platform boilerplate tuple so
             # model#can_execute's tupleToUserset (owner OR platform executor)
@@ -324,7 +322,7 @@ class RegistryService:
         return self._registry.find_resources(
             source_repository=repository,
             source_identifiers=identifiers,
-        )
+        ).resources
 
     def update_model(
         self,
@@ -351,8 +349,8 @@ class RegistryService:
         publications: list[Publication] | None = None,
         funding: list[str] | None = None,
         model_scales: list[str] | None = None,
-        organisms: list[str] | None = None,
-        domains: list[str] | None = None,
+        organisms: list[Term] | None = None,
+        domains: list[Term] | None = None,
         date_published: date | None = None,
     ) -> Resource:
         try:
@@ -1221,7 +1219,23 @@ class RegistryService:
 
     # ── Query operations ─────────────────────────────────────────────
 
-    def list_models(
+    def find_approved_by_ids(self, ids: list[str]) -> list[Resource]:
+        """The approved resources among ``ids``, in one query."""
+        return find_resources(
+            self._registry,
+            ids=ids,
+            registration_status=ResourceRegistrationStatus.APPROVED,
+        ).resources
+
+    def find_public_resources(self) -> list[Resource]:
+        """Every approved resource whose version is active, of any type, in one query."""
+        return find_resources(
+            self._registry,
+            registration_status=ResourceRegistrationStatus.APPROVED,
+            version_status=ResourceVersionStatus.ACTIVE,
+        ).resources
+
+    async def list_models(
         self,
         *,
         principal: AuthenticatedPrincipal | None = None,
@@ -1230,21 +1244,20 @@ class RegistryService:
         tags: list[str] | None = None,
         organisms: list[str] | None = None,
         scales: list[str] | None = None,
-        registration_status: str | None = None,
-        image_review_status: str | None = None,
-    ) -> list[Resource]:
-        """Return models visible to ``principal`` matching the given filters.
+        registration_status: ResourceRegistrationStatus | None = None,
+        image_review_status: ImageReviewStatus | None = None,
+        version_status: ResourceVersionStatus | None = ResourceVersionStatus.ACTIVE,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> ResourcePage:
+        """One page of the models ``principal`` may see that match the filters.
 
-        Visibility filter (string-equality, not OpenFGA): approved models are
-        public; anything still in the registration workflow is visible only to
-        its owner. Written inline — services may not import from ``api/``.
-        Filtering happens before the list is returned so callers always receive
-        a fully-gated result; pagination is left to the router.
-
-        The ``registration_status`` pre-filter (when supplied) narrows the DB
-        result before the visibility filter runs so the two compose correctly.
+        Visible means approved, owned by the caller, or — for the platform's
+        reviewers — waiting on their review: every ``pending_review`` model for an
+        ``upload_reviewer``, every ``pending_image_check`` one for an
+        ``image_checker``. Filtering, ordering and paging all happen in the DB.
         """
-        resources = find_resources(
+        return find_resources(
             self._registry,
             resource_type=ResourceType.MODEL,
             name_contains=name_contains,
@@ -1252,113 +1265,32 @@ class RegistryService:
             tags=tags,
             organisms=organisms,
             scales=scales,
+            registration_status=registration_status,
+            image_review_status=image_review_status,
+            version_status=version_status,
+            visible_to=await self._model_visibility(principal),
+            limit=limit,
+            offset=offset,
         )
-        if registration_status is not None:
-            resources = [r for r in resources if r.registration_status.value == registration_status]
-        if image_review_status is not None:
-            resources = [r for r in resources if r.image_review_status.value == image_review_status]
-        return [
-            r
-            for r in resources
-            if r.registration_status == ResourceRegistrationStatus.APPROVED
-            or (principal is not None and bool(r.owner) and r.owner == principal.subject)
-        ]
 
-    # ── Search ────────────────────────────────────────────────────────
-
-    # version_status=active is always forced — no caller can widen it.
-    _ALWAYS_GATE: dict[str, str] = {"version_status": "active"}
-    # registration_status=approved is forced by default. Authenticated callers
-    # may override it to surface their own non-approved models (an owner
-    # constraint is added automatically — see search() below).
-    _DEFAULT_REG_GATE: dict[str, str] = {"registration_status": "approved"}
-
-    def search(
-        self,
-        query: SearchQuery,
-        *,
-        principal: AuthenticatedPrincipal | None = None,
-    ) -> SearchResult:
-        """Validate and execute a full-text search with filters and aggregations.
-
-        Two gate layers apply:
-
-        * ``version_status=active`` — always forced; drafts / archived versions
-          never appear regardless of who is asking.
-        * ``registration_status=approved`` — forced by default so pending /
-          rejected models are invisible to public callers. An authenticated
-          caller (non-anonymous, non-local-dev) who explicitly supplies a
-          ``registration_status`` filter may override this gate to see their own
-          non-approved models; an ``owner == principal.subject`` constraint is
-          automatically appended so they cannot see other users' models. The
-          same owner-scoping applies when ``image_review_status`` is filtered
-          (approved models pending image review are visible only to their owner
-          unless an explicit ``owner`` filter is already present).
-        """
-        explicit_reg_status = any(f.field == "registration_status" for f in query.filters)
-        explicit_img_status = any(f.field == "image_review_status" for f in query.filters)
-        # "local" issuer = dev auth-bypass; subject is synthetic, not a real user.
-        is_real_user = principal is not None and principal.issuer != "local"
-
-        # Build the effective always-gate and conditionally add the reg-status gate.
-        effective_gate = dict(self._ALWAYS_GATE)
-        if not (explicit_reg_status and is_real_user):
-            effective_gate.update(self._DEFAULT_REG_GATE)
-
-        # Drop client filters on the gated fields, then append the forced gate.
-        kept = tuple(f for f in query.filters if f.field not in effective_gate)
-        gate_filters = tuple(
-            FieldFilter(field=k, op="eq", value=v) for k, v in effective_gate.items()
+    async def _model_visibility(self, principal: AuthenticatedPrincipal | None) -> Visibility:
+        if principal is None:
+            return Visibility()
+        try:
+            roles = await self._authz.get_platform_capabilities(principal)
+        except Exception:
+            # A role that cannot be resolved is not held.
+            logger.warning("model_visibility_roles_unresolved", exc_info=True)
+            roles = {}
+        return Visibility(
+            owner=principal.subject,
+            registration_statuses=frozenset(
+                [ResourceRegistrationStatus.PENDING_REVIEW] if roles.get("upload_reviewer") else []
+            ),
+            image_review_statuses=frozenset(
+                [ImageReviewStatus.PENDING_IMAGE_CHECK] if roles.get("image_checker") else []
+            ),
         )
-        filters = kept + gate_filters
-
-        # When a real user overrides the registration_status gate or filters by
-        # image_review_status, add an owner constraint so they only see their
-        # own models — not those of other users.
-        if (
-            is_real_user
-            and (explicit_reg_status or explicit_img_status)
-            and not any(f.field == "owner" for f in query.filters)
-        ):
-            filters += (FieldFilter(field="owner", op="eq", value=principal.subject),)  # type: ignore[union-attr]
-
-        query = dataclasses.replace(query, filters=filters)
-
-        # Validate filter fields and operators
-        for f in query.filters:
-            meta = FILTERABLE_FIELDS.get(f.field)
-            if meta is None:
-                raise APIError(
-                    status_code=400,
-                    code="invalid_filter",
-                    detail=f"Unknown filter field: {f.field}",
-                )
-            _kind, allowed_ops = meta
-            if f.op not in allowed_ops:
-                raise APIError(
-                    status_code=400,
-                    code="invalid_filter",
-                    detail=f"Operator '{f.op}' is not valid for field '{f.field}'. "
-                    f"Allowed: {', '.join(sorted(allowed_ops))}",
-                )
-
-        # Validate aggregation fields
-        for agg in query.agg_fields:
-            if agg not in AGGREGATABLE_FIELDS:
-                raise APIError(
-                    status_code=400,
-                    code="invalid_aggregation",
-                    detail=f"Unknown aggregation field: {agg}",
-                )
-
-        if not isinstance(self._registry, PostgresRegistry):
-            raise APIError(
-                status_code=500,
-                code="unsupported_backend",
-                detail="Full-text search requires a PostgreSQL backend",
-            )
-
-        return self._registry.search_resources(query)
 
     # ── Dataset operations ─────────────────────────────────────────
 
@@ -1383,8 +1315,8 @@ class RegistryService:
         publications: list[Publication] | None = None,
         funding: list[str] | None = None,
         model_scales: list[str] | None = None,
-        organisms: list[str] | None = None,
-        domains: list[str] | None = None,
+        organisms: list[Term] | None = None,
+        domains: list[Term] | None = None,
         date_published: date | None = None,
     ) -> Resource:
         await self._authz.assert_uploader(principal)
@@ -1446,8 +1378,8 @@ class RegistryService:
         publications: list[Publication] | None = None,
         funding: list[str] | None = None,
         model_scales: list[str] | None = None,
-        organisms: list[str] | None = None,
-        domains: list[str] | None = None,
+        organisms: list[Term] | None = None,
+        domains: list[Term] | None = None,
         date_published: date | None = None,
     ) -> Resource:
         try:
@@ -1526,13 +1458,11 @@ class RegistryService:
         tags: list[str] | None = None,
         organisms: list[str] | None = None,
         scales: list[str] | None = None,
-    ) -> list[Resource]:
-        """Return datasets visible to ``principal`` matching the given filters.
-
-        Same visibility predicate as ``list_models`` (approved OR owner) —
-        see that method's docstring for the rationale.
-        """
-        resources = find_resources(
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> ResourcePage:
+        """One page of the datasets ``principal`` may see (approved or their own)."""
+        return find_resources(
             self._registry,
             resource_type=ResourceType.DATASET,
             name_contains=name_contains,
@@ -1540,13 +1470,10 @@ class RegistryService:
             tags=tags,
             organisms=organisms,
             scales=scales,
+            visible_to=Visibility(owner=principal.subject if principal else None),
+            limit=limit,
+            offset=offset,
         )
-        return [
-            r
-            for r in resources
-            if r.registration_status == ResourceRegistrationStatus.APPROVED
-            or (principal is not None and bool(r.owner) and r.owner == principal.subject)
-        ]
 
     # ── Upload lifecycle ─────────────────────────────────────────────
 

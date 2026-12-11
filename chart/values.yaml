@@ -82,6 +82,11 @@ gateway:
     # CAIRNS recommendation API (currently unauthenticated), empty disables it.
     CAIRNS_API_URL: ""
     CAIRNS_TIMEOUT_SECONDS: "180"
+    CAIRNS_SEARCH_TIMEOUT_SECONDS: "10"
+    # Budget for adding run data to search results; past it results carry `run: null`.
+    SEARCH_ENRICHMENT_TIMEOUT_SECONDS: "2"
+    # Public origin of the MDSC UI; the search-record feed links records to it. Empty disables the feed.
+    PUBLIC_UI_URL: ""
     # Public BioModels API, used to import models. Empty disables imports.
     BIOMODELS_API_URL: "https://www.biomodels.org"
     BIOMODELS_TIMEOUT_SECONDS: "15"

@@ -77,8 +77,10 @@ UI can serve at `/`. Swagger UI at `{prefix}/docs`, ReDoc at `{prefix}/redoc`.
 - `GET  /api/v1/resources/{resource_id}/files` — list artifacts.
 - `GET  /api/v1/resources/{resource_id}/download` — download (whole-dir zip
   by default; single file via `?file=relpath`).
-- `POST /api/v1/search` — full-text search with filters and aggregations
-  (Postgres backend only).
+- `POST /api/v1/search` — CAIRNS `POST /search` (needs `CAIRNS_API_URL`), with
+  each MDSC result's run data added as `run`.
+- `GET  /api/v1/search-records` — every public resource as a CAIRNS search
+  record, for CAIRNS to index (needs `PUBLIC_UI_URL`; ETag / `If-None-Match`).
 - `GET  /api/auth/login`, `GET /api/auth/callback`, `POST /api/auth/logout`
   — OIDC authentication routes.
 

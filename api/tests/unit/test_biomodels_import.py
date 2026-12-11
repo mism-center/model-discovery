@@ -11,7 +11,7 @@ import hashlib
 import io
 import json
 import zipfile
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -24,7 +24,11 @@ from mismapi.auth.principal import AuthenticatedPrincipal
 from mismapi.clients.biomodels_client import BioModelsArchive, BioModelsClient
 from mismapi.clients.execution_client import ExecutionClient
 from mismapi.core.errors import APIError
-from mismapi.schemas.biomodels import BioModelsRecordDTO
+from mismapi.schemas.biomodels import (
+    BioModelsHistoryDTO,
+    BioModelsRecordDTO,
+    BioModelsRevisionDTO,
+)
 from mismapi.services.biomodels_import import (
     MANIFEST_FILE,
     PACKAGE_DIR,
@@ -34,6 +38,7 @@ from mismapi.services.registry_service import RegistryService
 from tests.conftest import make_settings
 
 _MODEL_ID = "BIOMD0000000732"
+_SUBMISSION_ID = "MODEL1006230038"
 _RESOLVED_URL = (
     "https://www.biomodels.org/services/download/get-files/MODEL1006230038/6/MODEL1006230038.6.omex"
 )
@@ -52,14 +57,30 @@ def _zip_bytes(files: dict[str, str] | None = None) -> bytes:
     return buf.getvalue()
 
 
+def _history(*revisions: tuple[int | None, datetime | None]) -> BioModelsHistoryDTO:
+    return BioModelsHistoryDTO(
+        revisions=[BioModelsRevisionDTO(version=v, submitted=at) for v, at in revisions]
+    )
+
+
 def _record(**overrides: Any) -> BioModelsRecordDTO:
     values: dict[str, Any] = {
         "identifier": _MODEL_ID,
-        "url": f"https://www.biomodels.org/{_MODEL_ID}",
         "name": "Kirschner1998 - Immunotherapy",
-        "first_published": datetime(2010, 6, 23, tzinfo=UTC),
+        "submission_id": _SUBMISSION_ID,
+        "publication_id": _MODEL_ID,
+        "curation_status": "CURATED",
+        "first_published": datetime(2024, 9, 2, tzinfo=UTC),
+        "history": _history(
+            (2, datetime(2024, 8, 22, tzinfo=UTC)),
+            (1, datetime(2010, 6, 23, 10, 0, tzinfo=UTC)),
+        ),
     }
     values.update(overrides)
+    # As BioModelsClient.get_model stamps it.
+    values.setdefault(
+        "url", f"https://www.biomodels.org/{values['publication_id'] or values['submission_id']}"
+    )
     return BioModelsRecordDTO(**values)
 
 
@@ -124,9 +145,48 @@ class TestSuccessfulImport:
         resource = imported.resource
         assert resource.registration_status == ResourceRegistrationStatus.DRAFT
         assert resource.source_repository == "biomodels"
-        assert resource.source_identifier == _MODEL_ID
+        assert resource.source_identifier == _SUBMISSION_ID
+        assert resource.source_alternative_identifiers == [_MODEL_ID]
         assert resource.source_url == f"https://www.biomodels.org/{_MODEL_ID}"
         assert resource.source_revision == "6"
+
+    async def test_alternative_identifiers_are_stored(self, tmp_path: Path) -> None:
+        registry = _registry_service()
+        imported = await _import(tmp_path, registry=registry)
+
+        stored = registry.get_model(imported.resource.id)
+        assert stored.source_alternative_identifiers == [_MODEL_ID]
+
+    async def test_entering_either_id_gives_the_same_identity(self, tmp_path: Path) -> None:
+        biomodels = _biomodels_client()
+        imported = await _import(tmp_path, biomodels=biomodels, model_id=_SUBMISSION_ID)
+
+        biomodels.get_model.assert_awaited_once_with(_SUBMISSION_ID)
+        assert imported.resource.source_identifier == _SUBMISSION_ID
+        assert imported.resource.source_alternative_identifiers == [_MODEL_ID]
+        assert imported.resource.source_url == f"https://www.biomodels.org/{_MODEL_ID}"
+
+    async def test_non_curated_model_has_no_alternative_id(self, tmp_path: Path) -> None:
+        other = "MODEL2002170001"
+        biomodels = _biomodels_client(
+            record=_record(
+                identifier=other,
+                submission_id=other,
+                publication_id="",
+                curation_status="NON_CURATED",
+            )
+        )
+        imported = await _import(tmp_path, biomodels=biomodels, model_id=other)
+
+        assert imported.resource.source_identifier == other
+        assert imported.resource.source_alternative_identifiers == []
+        assert imported.resource.source_url == f"https://www.biomodels.org/{other}"
+
+    async def test_downloads_by_submission_id(self, tmp_path: Path) -> None:
+        biomodels = _biomodels_client()
+        await _import(tmp_path, biomodels=biomodels)
+
+        biomodels.download_archive.assert_awaited_once_with(_SUBMISSION_ID)
 
     async def test_extracts_the_archive_into_the_upload_directory(self, tmp_path: Path) -> None:
         imported = await _import(tmp_path)
@@ -185,7 +245,7 @@ class TestManifest:
         manifest = self._manifest(tmp_path, await _import(tmp_path))
 
         assert manifest["name"] == "Kirschner1998 - Immunotherapy"
-        assert manifest["url"] == f"https://www.biomodels.org/{_MODEL_ID}"
+        assert manifest["submission_id"] == _SUBMISSION_ID
 
     async def test_does_not_seed_a_metadata_yaml(self, tmp_path: Path) -> None:
         """Curated values are the agent's job; import only supplies the record."""
@@ -198,12 +258,21 @@ class TestManifest:
 
 
 class TestFieldsApproveDoesNotOverwrite:
-    async def test_date_published_comes_from_first_published(self, tmp_path: Path) -> None:
+    async def test_date_published_is_the_first_revisions_submission(self, tmp_path: Path) -> None:
+        """Not `firstPublished`, which can postdate the first submission by years."""
         imported = await _import(tmp_path)
-        assert imported.resource.date_published == datetime(2010, 6, 23, tzinfo=UTC).date()
+        assert imported.resource.date_published == date(2010, 6, 23)
 
-    async def test_date_published_is_none_when_upstream_omits_it(self, tmp_path: Path) -> None:
-        biomodels = _biomodels_client(record=_record(first_published=None))
+    async def test_date_published_is_none_without_history(self, tmp_path: Path) -> None:
+        biomodels = _biomodels_client(record=_record(history=None))
+        imported = await _import(tmp_path, biomodels=biomodels)
+        assert imported.resource.date_published is None
+
+    async def test_date_published_is_none_when_the_first_revision_has_no_date(
+        self, tmp_path: Path
+    ) -> None:
+        history = _history((1, None), (2, datetime(2024, 8, 22, tzinfo=UTC)))
+        biomodels = _biomodels_client(record=_record(history=history))
         imported = await _import(tmp_path, biomodels=biomodels)
         assert imported.resource.date_published is None
 
@@ -250,8 +319,35 @@ class TestRejections:
         biomodels.get_model.assert_not_awaited()
 
     async def test_lowercase_ids_are_normalized_rather_than_rejected(self, tmp_path: Path) -> None:
-        imported = await _import(tmp_path, model_id=_MODEL_ID.lower())
-        assert imported.resource.source_identifier == _MODEL_ID
+        biomodels = _biomodels_client()
+        await _import(tmp_path, biomodels=biomodels, model_id=_MODEL_ID.lower())
+        biomodels.get_model.assert_awaited_once_with(_MODEL_ID)
+
+    async def test_unreleased_model_is_rejected_before_the_duplicate_check(
+        self, tmp_path: Path
+    ) -> None:
+        registry = _registry_service()
+        await _import(tmp_path, registry=registry)
+
+        biomodels = _biomodels_client(record=_record(curation_status=""))
+        with pytest.raises(APIError) as excinfo:
+            await _import(tmp_path, registry=registry, biomodels=biomodels)
+
+        assert excinfo.value.status_code == 400
+        assert excinfo.value.code == "biomodels_not_released"
+        biomodels.download_archive.assert_not_awaited()
+
+    async def test_record_without_a_submission_id_is_a_bad_upstream_response(
+        self, tmp_path: Path
+    ) -> None:
+        biomodels = _biomodels_client(record=_record(submission_id=""))
+
+        with pytest.raises(APIError) as excinfo:
+            await _import(tmp_path, biomodels=biomodels)
+
+        assert excinfo.value.status_code == 502
+        assert excinfo.value.code == "biomodels_invalid_response"
+        biomodels.download_archive.assert_not_awaited()
 
     async def test_duplicate_import_is_a_409_naming_the_existing_model(
         self, tmp_path: Path
@@ -263,6 +359,20 @@ class TestRejections:
             await _import(tmp_path, registry=registry)
 
         assert excinfo.value.status_code == 409
+        assert excinfo.value.code == "biomodels_already_imported"
+        assert excinfo.value.meta is not None
+        assert excinfo.value.meta["model_id"] == first.resource.id
+        assert excinfo.value.meta["source_identifier"] == _SUBMISSION_ID
+
+    async def test_duplicate_is_found_whichever_id_either_import_entered(
+        self, tmp_path: Path
+    ) -> None:
+        registry = _registry_service()
+        first = await _import(tmp_path, registry=registry, model_id=_MODEL_ID)
+
+        with pytest.raises(APIError) as excinfo:
+            await _import(tmp_path, registry=registry, model_id=_SUBMISSION_ID)
+
         assert excinfo.value.code == "biomodels_already_imported"
         assert excinfo.value.meta is not None
         assert excinfo.value.meta["model_id"] == first.resource.id
@@ -290,7 +400,7 @@ class TestRejections:
         second = await _import(tmp_path, registry=registry, principal=_principal("user-2"))
 
         assert second.resource.id != first.resource.id
-        assert second.resource.source_identifier == _MODEL_ID
+        assert second.resource.source_identifier == _SUBMISSION_ID
 
     async def test_another_users_approved_import_is_a_duplicate(self, tmp_path: Path) -> None:
         registry = _registry_service()
@@ -313,10 +423,14 @@ class TestRejections:
         imported = await _import(
             tmp_path,
             registry=registry,
-            biomodels=_biomodels_client(record=_record(identifier=other)),
+            biomodels=_biomodels_client(
+                record=_record(
+                    identifier=other, submission_id="MODEL1111111111", publication_id=other
+                )
+            ),
             model_id=other,
         )
-        assert imported.resource.source_identifier == other
+        assert imported.resource.source_identifier == "MODEL1111111111"
 
 
 # ── Failure handling ─────────────────────────────────────────────────
@@ -357,7 +471,7 @@ class TestFailureHandling:
             await _import(tmp_path, registry=registry, max_archive_bytes=1)
 
         imported = await _import(tmp_path, registry=registry)
-        assert imported.resource.source_identifier == _MODEL_ID
+        assert imported.resource.source_identifier == _SUBMISSION_ID
 
     @staticmethod
     def _failing_registry() -> RegistryService:

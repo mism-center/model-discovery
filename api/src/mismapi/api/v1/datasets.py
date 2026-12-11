@@ -6,6 +6,8 @@ from mism_registry.resource import Resource
 from mismapi.auth.base import AuthenticatedPrincipalDep, OptionalPrincipalDep
 from mismapi.core.deps import RegistryServiceDep
 from mismapi.schemas.registry import (
+    ModelListItem,
+    ModelListResponse,
     RegisterDatasetRequest,
     RegisterDatasetResponse,
     UpdateDatasetRequest,
@@ -14,8 +16,9 @@ from mismapi.schemas.registry import (
     io_spec_to_dto,
     pub_from_dto,
     pub_to_dto,
+    term_from_dto,
+    term_to_dto,
 )
-from mismapi.schemas.search import ModelListItem, ModelListResponse
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +45,8 @@ def _dataset_list_item(r: Resource) -> ModelListItem:
         publications=[pub_to_dto(p) for p in r.publications],
         funding=list(r.funding),
         model_scales=list(r.model_scales),
-        organisms=list(r.organisms),
-        domains=list(r.domains),
+        organisms=[term_to_dto(t) for t in r.organisms],
+        domains=[term_to_dto(t) for t in r.domains],
         date_published=r.date_published,
         digest_sha256=r.digest_sha256,
         size_bytes=r.size_bytes,
@@ -72,8 +75,8 @@ def _dataset_response(r: Resource) -> RegisterDatasetResponse:
         publications=[pub_to_dto(p) for p in r.publications],
         funding=list(r.funding),
         model_scales=list(r.model_scales),
-        organisms=list(r.organisms),
-        domains=list(r.domains),
+        organisms=[term_to_dto(t) for t in r.organisms],
+        domains=[term_to_dto(t) for t in r.domains],
         date_published=r.date_published,
         digest_sha256=r.digest_sha256,
         size_bytes=r.size_bytes,
@@ -110,8 +113,8 @@ async def create_dataset(
         publications=[pub_from_dto(p) for p in payload.publications],
         funding=payload.funding,
         model_scales=payload.model_scales,
-        organisms=payload.organisms,
-        domains=payload.domains,
+        organisms=[term_from_dto(t) for t in payload.organisms],
+        domains=[term_from_dto(t) for t in payload.domains],
         date_published=payload.date_published,
     )
 
@@ -149,8 +152,12 @@ async def update_dataset(
         else None,
         funding=payload.funding,
         model_scales=payload.model_scales,
-        organisms=payload.organisms,
-        domains=payload.domains,
+        organisms=[term_from_dto(t) for t in payload.organisms]
+        if payload.organisms is not None
+        else None,
+        domains=[term_from_dto(t) for t in payload.domains]
+        if payload.domains is not None
+        else None,
         date_published=payload.date_published,
     )
 
@@ -169,16 +176,16 @@ async def list_datasets(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> ModelListResponse:
-    resources = service.list_datasets(
+    page = service.list_datasets(
         principal=principal,
         name_contains=name,
         owner=owner,
         tags=tags,
         organisms=organisms,
         scales=scales,
+        limit=limit,
+        offset=offset,
     )
-
-    total = len(resources)
-    page = resources[offset : offset + limit]
-
-    return ModelListResponse(total=total, results=[_dataset_list_item(r) for r in page])
+    return ModelListResponse(
+        total=page.total, results=[_dataset_list_item(r) for r in page.resources]
+    )

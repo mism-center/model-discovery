@@ -3,7 +3,12 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Query
-from mism_registry.enums import RunStatus
+from mism_registry.enums import (
+    ImageReviewStatus,
+    ResourceRegistrationStatus,
+    ResourceVersionStatus,
+    RunStatus,
+)
 from mism_registry.resource import Resource
 from mism_registry.types import Container
 
@@ -24,6 +29,8 @@ from mismapi.schemas.registry import (
     MetadataPackageRawResponse,
     MetadataPackageUpdateRequest,
     ModelDetailResponse,
+    ModelListItem,
+    ModelListResponse,
     ModelRunDetailItem,
     ModelRunDetailsResponse,
     RegisterModelRequest,
@@ -45,9 +52,10 @@ from mismapi.schemas.registry import (
     pub_from_dto,
     pub_to_dto,
     related_resource_to_dto,
+    term_from_dto,
+    term_to_dto,
     test_spec_to_dto,
 )
-from mismapi.schemas.search import ModelListItem, ModelListResponse
 from mismapi.schemas.upload import UploadInitiatedResponse
 from mismapi.utils import upload_dir
 
@@ -78,8 +86,8 @@ def _model_list_item(r: Resource) -> ModelListItem:
         publications=[pub_to_dto(p) for p in r.publications],
         funding=list(r.funding),
         model_scales=list(r.model_scales),
-        organisms=list(r.organisms),
-        domains=list(r.domains),
+        organisms=[term_to_dto(t) for t in r.organisms],
+        domains=[term_to_dto(t) for t in r.domains],
         date_published=r.date_published,
         digest_sha256=r.digest_sha256,
         size_bytes=r.size_bytes,
@@ -89,6 +97,7 @@ def _model_list_item(r: Resource) -> ModelListItem:
         source_identifier=r.source_identifier,
         source_url=r.source_url,
         source_revision=r.source_revision,
+        source_alternative_identifiers=list(r.source_alternative_identifiers),
         registration_status=r.registration_status.value,
         image_review_status=r.image_review_status.value,
         metadata=dict(r.metadata),
@@ -121,8 +130,8 @@ def _model_response(r: Resource) -> RegisterModelResponse:
         publications=[pub_to_dto(p) for p in r.publications],
         funding=list(r.funding),
         model_scales=list(r.model_scales),
-        organisms=list(r.organisms),
-        domains=list(r.domains),
+        organisms=[term_to_dto(t) for t in r.organisms],
+        domains=[term_to_dto(t) for t in r.domains],
         date_published=r.date_published,
         digest_sha256=r.digest_sha256,
         size_bytes=r.size_bytes,
@@ -132,6 +141,7 @@ def _model_response(r: Resource) -> RegisterModelResponse:
         source_identifier=r.source_identifier,
         source_url=r.source_url,
         source_revision=r.source_revision,
+        source_alternative_identifiers=list(r.source_alternative_identifiers),
         metadata=dict(r.metadata),
         created_at=r.created_at,
         updated_at=r.updated_at,
@@ -155,18 +165,18 @@ def _model_detail_response(r: Resource, *, can_execute: bool = False) -> ModelDe
         **base,
         # Model characterization (schema.md Section A)
         short_description=r.short_description,
-        model_class=list(r.model_class),
-        formalism=list(r.formalism),
+        model_class=[term_to_dto(t) for t in r.model_class],
+        formalism=[term_to_dto(t) for t in r.formalism],
         determinism=r.determinism,
         time_dynamics=r.time_dynamics,
         spatial=r.spatial,
         multiscale=r.multiscale,
         # Biology
-        infectious_agents=list(r.infectious_agents),
-        health_conditions=list(r.health_conditions),
-        biological_processes=list(r.biological_processes),
-        molecular_entities=list(r.molecular_entities),
-        proteins_genes=list(r.proteins_genes),
+        infectious_agents=[term_to_dto(t) for t in r.infectious_agents],
+        health_conditions=[term_to_dto(t) for t in r.health_conditions],
+        biological_processes=[term_to_dto(t) for t in r.biological_processes],
+        molecular_entities=[term_to_dto(t) for t in r.molecular_entities],
+        proteins_genes=[term_to_dto(t) for t in r.proteins_genes],
         # Execution characterization (schema.md Section B)
         execution_status=r.execution_status,
         language_name=r.language_name,
@@ -192,16 +202,25 @@ async def list_models(
     tags: list[str] | None = Query(default=None, description="Format tags (all must match)"),
     organisms: list[str] | None = Query(default=None, description="Organisms (any must match)"),
     scales: list[str] | None = Query(default=None, description="Model scales (any must match)"),
-    registration_status: str | None = Query(
+    registration_status: ResourceRegistrationStatus | None = Query(
         default=None, description="Exact match on registration status"
     ),
-    image_review_status: str | None = Query(
+    image_review_status: ImageReviewStatus | None = Query(
         default=None, description="Exact match on image review status"
+    ),
+    version_status: ResourceVersionStatus = Query(
+        default=ResourceVersionStatus.ACTIVE, description="Exact match on version status"
     ),
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> ModelListResponse:
-    resources = service.list_models(
+    """Models the caller may see, newest first.
+
+    Visible: approved models, the caller's own, and for reviewers every model
+    waiting on them (``upload_reviewer``: ``pending_review``; ``image_checker``:
+    ``pending_image_check``).
+    """
+    page = await service.list_models(
         principal=principal,
         name_contains=name,
         owner=owner,
@@ -210,12 +229,13 @@ async def list_models(
         scales=scales,
         registration_status=registration_status,
         image_review_status=image_review_status,
+        version_status=version_status,
+        limit=limit,
+        offset=offset,
     )
-
-    total = len(resources)
-    page = resources[offset : offset + limit]
-
-    return ModelListResponse(total=total, results=[_model_list_item(r) for r in page])
+    return ModelListResponse(
+        total=page.total, results=[_model_list_item(r) for r in page.resources]
+    )
 
 
 @router.get("/models/{model_id}", response_model=ModelDetailResponse)
@@ -236,10 +256,9 @@ async def get_model(
 
     Anonymous reads are allowed for approved models only. Anything still in
     draft / annotating / pending_review / rejected is visible solely to its
-    owner, matching the gate the search path already applies — so an
-    unapproved model's characterization can't be read by url-guessing. The
-    uploader keeps polling their own draft because ``create_model`` stores
-    ``owner = principal.subject``.
+    owner, so an unapproved model's characterization can't be read by
+    url-guessing. The uploader keeps polling their own draft because
+    ``create_model`` stores ``owner = principal.subject``.
     """
     resource = service.get_model(model_id)
     await service.assert_can_view_model(principal, resource=resource)
@@ -275,8 +294,8 @@ async def create_model(
         publications=[pub_from_dto(p) for p in payload.publications],
         funding=payload.funding,
         model_scales=payload.model_scales,
-        organisms=payload.organisms,
-        domains=payload.domains,
+        organisms=[term_from_dto(t) for t in payload.organisms],
+        domains=[term_from_dto(t) for t in payload.domains],
         date_published=payload.date_published,
     )
 
@@ -317,8 +336,12 @@ async def update_model(
         else None,
         funding=payload.funding,
         model_scales=payload.model_scales,
-        organisms=payload.organisms,
-        domains=payload.domains,
+        organisms=[term_from_dto(t) for t in payload.organisms]
+        if payload.organisms is not None
+        else None,
+        domains=[term_from_dto(t) for t in payload.domains]
+        if payload.domains is not None
+        else None,
         date_published=payload.date_published,
     )
 

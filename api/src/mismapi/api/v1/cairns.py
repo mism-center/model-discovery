@@ -88,8 +88,10 @@ async def _visible_imports(
 ) -> dict[tuple[str, str], str]:
     """(source, identifier) -> id of this registry's import of that record the caller may see.
 
-    An import records its upstream as `source_repository` / `source_identifier`,
-    which for a CAIRNS card are its `source` and `metadata.identifier`.
+    An import records its upstream as `source_repository` plus `source_identifier`
+    and any `source_alternative_identifiers`; for a CAIRNS card these are its
+    `source` and `metadata.identifier`, which may be either kind (a curated
+    BioModels card carries the BIOMD id, the import keys on the MODEL id).
     """
     wanted: dict[str, set[str]] = defaultdict(set)
     for card in cards:
@@ -109,4 +111,8 @@ async def _visible_imports(
     # Approved sorts last so it wins the dict: uq_resources_source lets a caller
     # see both an approved copy and their own unapproved import of one model.
     visible.sort(key=lambda r: r.registration_status == ResourceRegistrationStatus.APPROVED)
-    return {(r.source_repository, r.source_identifier): r.id for r in visible}
+    return {
+        (r.source_repository, identifier): r.id
+        for r in visible
+        for identifier in (r.source_identifier, *r.source_alternative_identifiers)
+    }

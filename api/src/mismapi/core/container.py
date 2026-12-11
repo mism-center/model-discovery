@@ -122,6 +122,7 @@ class AppContainer:
         cairns_client = CairnsClient(
             base_url=settings.cairns_api_url,
             timeout_seconds=settings.cairns_timeout_seconds,
+            search_timeout_seconds=settings.cairns_search_timeout_seconds,
         )
 
         biomodels_client = BioModelsClient(

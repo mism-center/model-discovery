@@ -10,8 +10,15 @@ from pathlib import Path
 
 import pytest
 from fastapi.encoders import jsonable_encoder
+from mism_registry.types import Term
 
-from mismapi.services.metadata_package import _build_compute, _build_io, build_resource_from_package
+from mismapi.services.metadata_package import (
+    _build_compute,
+    _build_io,
+    _proteins_genes,
+    _terms,
+    build_resource_from_package,
+)
 
 _EXAMPLE_PKG = Path(__file__).resolve().parent / "test-data" / "metadata-package"
 
@@ -29,7 +36,9 @@ def test_build_resource_from_example_package() -> None:
     assert r.license == "MIT"
     assert r.multiscale is True
     assert r.model_scales == ["molecular", "cellular", "population"]
-    assert r.organisms == ["Escherichia coli"]
+    assert r.organisms == [Term(label="Escherichia coli", curie="ncbitaxon:562")]
+    assert r.biological_processes[0] == Term(label="chemotaxis", curie="go:0006935")
+    assert r.model_class[0] == Term(label="multi-scale model", curie=None)
     assert [a.name for a in r.authors] == ["Eran Agmon", "Ryan Spangler"]
 
     # Section B: execution mapped, environment_kind -> ExecutionType.
@@ -113,3 +122,43 @@ def test_build_io_experiment_protocol_rejects_range_string(field: str) -> None:
     assert io is not None
     assert getattr(io.experiment_protocol, field) is None
     assert any(f"io.experiment_protocol.{field}" in w for w in warnings)
+
+
+def test_terms_label_prefers_ontology_label_and_curie_comes_from_iri() -> None:
+    terms = _terms(
+        [
+            {
+                "value": "agent based",
+                "iri": "http://identifiers.org/mamo/MAMO_0000024",
+                "ontology_label": "agent-based model",
+            },
+            {"value": "tumour growth", "iri": None, "ontology_label": None},
+        ]
+    )
+    assert terms == [
+        Term(label="agent-based model", curie="mamo:0000024"),
+        Term(label="tumour growth", curie=None),
+    ]
+
+
+def test_terms_keeps_an_entry_whose_iri_is_not_a_known_term() -> None:
+    assert _terms([{"value": "x", "iri": "https://example.org/terms/x"}]) == [
+        Term(label="x", curie=None)
+    ]
+
+
+def test_proteins_genes_curie_from_scheme_and_accession() -> None:
+    terms = _proteins_genes(
+        [
+            {"value": "TNF", "identifier": {"scheme": "uniprot", "value": "P01375"}},
+            {"value": "TNF gene", "identifier": {"scheme": "hgnc", "value": "11892"}},
+            {"value": "unmapped", "identifier": None, "mapping_confidence": "none"},
+            {"value": "no identifier key"},
+        ]
+    )
+    assert terms == [
+        Term(label="TNF", curie="uniprot:P01375"),
+        Term(label="TNF gene", curie="hgnc:11892"),
+        Term(label="unmapped", curie=None),
+        Term(label="no identifier key", curie=None),
+    ]

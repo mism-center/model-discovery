@@ -2,8 +2,10 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
+from mism_registry import ResourcePage
 from mism_registry.enums import ResourceType, ResourceVersionStatus
 from mism_registry.resource import Resource
+from mism_registry.types import Term
 
 from mismapi.core.deps import _get_registry_service
 from mismapi.main import create_app
@@ -138,12 +140,16 @@ def test_update_dataset_empty_body() -> None:
 # ── GET /datasets ────────────────────────────────────────────────
 
 
+def _page(*resources: Resource) -> ResourcePage:
+    return ResourcePage(total=len(resources), resources=list(resources))
+
+
 def test_list_datasets_returns_results() -> None:
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = [
+    service.list_datasets.return_value = _page(
         _make_dataset(id="d-1", name="Dataset A"),
         _make_dataset(id="d-2", name="Dataset B"),
-    ]
+    )
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets")
@@ -161,12 +167,14 @@ def test_list_datasets_returns_results() -> None:
         tags=None,
         organisms=None,
         scales=None,
+        limit=25,
+        offset=0,
     )
 
 
 def test_list_datasets_empty() -> None:
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = []
+    service.list_datasets.return_value = _page()
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets")
@@ -179,7 +187,7 @@ def test_list_datasets_empty() -> None:
 
 def test_list_datasets_passes_filters() -> None:
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = [_make_dataset()]
+    service.list_datasets.return_value = _page(_make_dataset())
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets?name=climate&owner=bob&tags=csv&tags=public")
@@ -193,15 +201,17 @@ def test_list_datasets_passes_filters() -> None:
         tags=["csv", "public"],
         organisms=None,
         scales=None,
+        limit=25,
+        offset=0,
     )
     service.list_datasets.assert_called_once_with(**filter_kwargs)
 
 
 def test_list_datasets_pagination() -> None:
-    resources = [_make_dataset(id=f"d-{i}", name=f"Dataset {i}") for i in range(5)]
-
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = resources
+    service.list_datasets.return_value = ResourcePage(
+        total=5, resources=[_make_dataset(id="d-1"), _make_dataset(id="d-2")]
+    )
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets?limit=2&offset=1")
@@ -209,9 +219,7 @@ def test_list_datasets_pagination() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["total"] == 5
-    assert len(payload["results"]) == 2
-    assert payload["results"][0]["id"] == "d-1"
-    assert payload["results"][1]["id"] == "d-2"
+    assert [r["id"] for r in payload["results"]] == ["d-1", "d-2"]
 
     service.list_datasets.assert_called_once_with(
         principal=default_principal(),
@@ -220,12 +228,14 @@ def test_list_datasets_pagination() -> None:
         tags=None,
         organisms=None,
         scales=None,
+        limit=2,
+        offset=1,
     )
 
 
 def test_list_datasets_response_shape() -> None:
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = [_make_dataset()]
+    service.list_datasets.return_value = _page(_make_dataset())
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets")
@@ -285,8 +295,8 @@ def test_create_dataset_forwards_scientific_fields() -> None:
             "name": "Sci Dataset",
             "location_uri": "irods:///datasets/sci",
             "model_scales": ["population"],
-            "organisms": ["rat"],
-            "domains": ["neuroscience"],
+            "organisms": [{"label": "Rattus norvegicus", "curie": "ncbitaxon:10116"}],
+            "domains": [{"label": "neuroscience"}],
             "date_published": "2023-05-10",
         },
     )
@@ -294,8 +304,8 @@ def test_create_dataset_forwards_scientific_fields() -> None:
     assert response.status_code == 201
     kwargs = service.create_dataset.call_args.kwargs
     assert kwargs["model_scales"] == ["population"]
-    assert kwargs["organisms"] == ["rat"]
-    assert kwargs["domains"] == ["neuroscience"]
+    assert kwargs["organisms"] == [Term(label="Rattus norvegicus", curie="ncbitaxon:10116")]
+    assert kwargs["domains"] == [Term(label="neuroscience")]
     assert str(kwargs["date_published"]) == "2023-05-10"
 
 
@@ -366,7 +376,7 @@ def test_update_dataset_forwards_new_fields() -> None:
         json={
             "organization": "New Org",
             "contact_email": "new@org.com",
-            "organisms": ["mouse"],
+            "organisms": [{"label": "Mus musculus", "curie": "ncbitaxon:10090"}],
             "license": "GPL-3.0",
             "size_bytes": 1024,
             "funding": ["NSF"],
@@ -377,7 +387,7 @@ def test_update_dataset_forwards_new_fields() -> None:
     kwargs = service.update_dataset.call_args.kwargs
     assert kwargs["organization"] == "New Org"
     assert kwargs["contact_email"] == "new@org.com"
-    assert kwargs["organisms"] == ["mouse"]
+    assert kwargs["organisms"] == [Term(label="Mus musculus", curie="ncbitaxon:10090")]
     assert kwargs["license"] == "GPL-3.0"
     assert kwargs["size_bytes"] == 1024
     assert kwargs["funding"] == ["NSF"]
@@ -402,7 +412,7 @@ def test_update_dataset_omitted_new_fields_are_none() -> None:
 def test_list_datasets_response_includes_new_fields() -> None:
     """GET /datasets results include updated_at and all new Resource fields."""
     service = MagicMock(spec=RegistryService)
-    service.list_datasets.return_value = [_make_dataset()]
+    service.list_datasets.return_value = _page(_make_dataset())
 
     client = _make_app_with_service(service)
     response = client.get("/api/v1/datasets")

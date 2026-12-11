@@ -109,6 +109,20 @@ class Settings(BaseSettings):
     # CAIRNS runs retrieval plus an LLM synthesis step per request; observed
     # latencies are tens of seconds, so this ceiling is far above the HTTP norm.
     cairns_timeout_seconds: float = Field(default=180.0, alias="CAIRNS_TIMEOUT_SECONDS", gt=0)
+    cairns_search_timeout_seconds: float = Field(
+        default=10.0, alias="CAIRNS_SEARCH_TIMEOUT_SECONDS", gt=0
+    )
+    # Budget for the OpenFGA batch check that adds run data to MDSC search results;
+    # past it the results go out with `run: null`.
+    search_enrichment_timeout_seconds: float = Field(
+        default=2.0, alias="SEARCH_ENRICHMENT_TIMEOUT_SECONDS", gt=0
+    )
+
+    # Origin of the MDSC UI, e.g. "https://mism-discovery.apps.renci.org". The
+    # search-record feed builds each record's landing-page URL from it; its
+    # consumer (CAIRNS) calls the gateway in-cluster, so the request origin is not
+    # the public one. Empty disables the feed (503).
+    public_ui_url: BaseUrl = Field(default="", alias="PUBLIC_UI_URL")
 
     # BioModels repository (public, unauthenticated)
     biomodels_api_url: BaseUrl = Field(

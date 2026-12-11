@@ -16,6 +16,7 @@ from mism_registry.types import (
     IOSpec,
     Publication,
     RelatedResource,
+    Term,
     TestSpec,
 )
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -23,6 +24,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from mismapi.core.file_storage import validate_location_uri
 
 # ── Nested DTOs ──────────────────────────────────────────────────────
+
+
+class TermDTO(BaseModel):
+    label: str
+    curie: str | None = None
 
 
 class AuthorDTO(BaseModel):
@@ -177,6 +183,14 @@ class TestSpecDTO(BaseModel):
 
 
 # ── DTO ↔ dataclass converters ───────────────────────────────────────
+
+
+def term_from_dto(dto: TermDTO) -> Term:
+    return Term(label=dto.label, curie=dto.curie)
+
+
+def term_to_dto(t: Term) -> TermDTO:
+    return TermDTO(label=t.label, curie=t.curie)
 
 
 def author_from_dto(dto: AuthorDTO) -> Author:
@@ -344,8 +358,8 @@ class _ScientificFields(BaseModel):
     """Scientific-context fields shared across create/update requests."""
 
     model_scales: list[str] = Field(default_factory=list)
-    organisms: list[str] = Field(default_factory=list)
-    domains: list[str] = Field(default_factory=list)
+    organisms: list[TermDTO] = Field(default_factory=list)
+    domains: list[TermDTO] = Field(default_factory=list)
     date_published: date | None = None
 
 
@@ -408,8 +422,8 @@ class RegisterModelResponse(BaseModel):
     funding: list[str] = Field(default_factory=list)
     # Scientific context
     model_scales: list[str] = Field(default_factory=list)
-    organisms: list[str] = Field(default_factory=list)
-    domains: list[str] = Field(default_factory=list)
+    organisms: list[TermDTO] = Field(default_factory=list)
+    domains: list[TermDTO] = Field(default_factory=list)
     date_published: date | None = None
     # Integrity
     digest_sha256: str = ""
@@ -423,6 +437,7 @@ class RegisterModelResponse(BaseModel):
     source_identifier: str = ""
     source_url: str = ""
     source_revision: str = ""
+    source_alternative_identifiers: list[str] = Field(default_factory=list)
     # System
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
@@ -456,18 +471,18 @@ class ModelDetailResponse(RegisterModelResponse):
     can_execute: bool = False
     # Model characterization (schema.md Section A)
     short_description: str = ""
-    model_class: list[str] = Field(default_factory=list)
-    formalism: list[str] = Field(default_factory=list)
+    model_class: list[TermDTO] = Field(default_factory=list)
+    formalism: list[TermDTO] = Field(default_factory=list)
     determinism: str = "unknown"
     time_dynamics: str = "unknown"
     spatial: str = "unknown"
     multiscale: bool | None = None
     # Biology
-    infectious_agents: list[str] = Field(default_factory=list)
-    health_conditions: list[str] = Field(default_factory=list)
-    biological_processes: list[str] = Field(default_factory=list)
-    molecular_entities: list[str] = Field(default_factory=list)
-    proteins_genes: list[str] = Field(default_factory=list)
+    infectious_agents: list[TermDTO] = Field(default_factory=list)
+    health_conditions: list[TermDTO] = Field(default_factory=list)
+    biological_processes: list[TermDTO] = Field(default_factory=list)
+    molecular_entities: list[TermDTO] = Field(default_factory=list)
+    proteins_genes: list[TermDTO] = Field(default_factory=list)
     # Execution characterization (schema.md Section B)
     execution_status: str = ""
     language_name: str = ""
@@ -506,8 +521,8 @@ class UpdateModelRequest(_AttributionFields, _ScientificFields, _IntegrityFields
     funding: list[str] | None = None  # type: ignore[assignment]
     # Scientific nullables
     model_scales: list[str] | None = None  # type: ignore[assignment]
-    organisms: list[str] | None = None  # type: ignore[assignment]
-    domains: list[str] | None = None  # type: ignore[assignment]
+    organisms: list[TermDTO] | None = None  # type: ignore[assignment]
+    domains: list[TermDTO] | None = None  # type: ignore[assignment]
     date_published: date | None = None
     # Integrity nullables
     digest_sha256: str | None = None  # type: ignore[assignment]
@@ -520,6 +535,58 @@ class UpdateModelRequest(_AttributionFields, _ScientificFields, _IntegrityFields
     _validate_location_uri = field_validator("location_uri")(
         lambda cls, v: v if v is None else validate_location_uri(v)
     )
+
+
+class ModelListItem(BaseModel):
+    id: str
+    name: str
+    resource_type: str
+    location_uri: str
+    description: str = ""
+    version: str = ""
+    status: str
+    owner: str = ""
+    execution_type: str | None = None
+    format_tags: list[str] = Field(default_factory=list)
+    # Authorship & attribution
+    authors: list[AuthorDTO] = Field(default_factory=list)
+    organization: str = ""
+    contact_email: str = ""
+    publications: list[PublicationDTO] = Field(default_factory=list)
+    funding: list[str] = Field(default_factory=list)
+    # Scientific context
+    model_scales: list[str] = Field(default_factory=list)
+    organisms: list[TermDTO] = Field(default_factory=list)
+    domains: list[TermDTO] = Field(default_factory=list)
+    date_published: date | None = None
+    # Integrity
+    digest_sha256: str = ""
+    size_bytes: int | None = None
+    external_ids: dict[str, str] = Field(default_factory=dict)
+    license: str = ""
+    # Source provenance — non-empty only for imported resources.
+    source_repository: str = ""
+    source_identifier: str = ""
+    source_url: str = ""
+    source_revision: str = ""
+    source_alternative_identifiers: list[str] = Field(default_factory=list)
+    # Execution
+    execution_ref: str = ""
+    io_spec: IOSpecDTO | None = None
+    entry_points: list[EntryPointDTO] = Field(default_factory=list)
+    containers: list[ContainerDTO] = Field(default_factory=list)
+    # Registration workflow
+    registration_status: str = ""
+    image_review_status: str = "not_applicable"
+    # System
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime
+
+
+class ModelListResponse(BaseModel):
+    total: int = Field(ge=0)
+    results: list[ModelListItem]
 
 
 # ── Dataset schemas ──────────────────────────────────────────────────
@@ -557,8 +624,8 @@ class RegisterDatasetResponse(BaseModel):
     funding: list[str] = Field(default_factory=list)
     # Scientific context
     model_scales: list[str] = Field(default_factory=list)
-    organisms: list[str] = Field(default_factory=list)
-    domains: list[str] = Field(default_factory=list)
+    organisms: list[TermDTO] = Field(default_factory=list)
+    domains: list[TermDTO] = Field(default_factory=list)
     date_published: date | None = None
     # Integrity
     digest_sha256: str = ""
@@ -587,8 +654,8 @@ class UpdateDatasetRequest(_AttributionFields, _ScientificFields, _IntegrityFiel
     funding: list[str] | None = None  # type: ignore[assignment]
     # Scientific nullables
     model_scales: list[str] | None = None  # type: ignore[assignment]
-    organisms: list[str] | None = None  # type: ignore[assignment]
-    domains: list[str] | None = None  # type: ignore[assignment]
+    organisms: list[TermDTO] | None = None  # type: ignore[assignment]
+    domains: list[TermDTO] | None = None  # type: ignore[assignment]
     date_published: date | None = None
     # Integrity nullables
     digest_sha256: str | None = None  # type: ignore[assignment]
@@ -678,8 +745,8 @@ class ResourceSummaryItem(BaseModel):
     funding: list[str] = Field(default_factory=list)
     # Scientific context
     model_scales: list[str] = Field(default_factory=list)
-    organisms: list[str] = Field(default_factory=list)
-    domains: list[str] = Field(default_factory=list)
+    organisms: list[TermDTO] = Field(default_factory=list)
+    domains: list[TermDTO] = Field(default_factory=list)
     date_published: date | None = None
     # Integrity
     digest_sha256: str = ""

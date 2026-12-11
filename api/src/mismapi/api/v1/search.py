@@ -1,106 +1,83 @@
+import asyncio
 import logging
 
-from fastapi import APIRouter
-from mism_registry.search import FieldFilter, SearchQuery
+from fastapi import APIRouter, Request
+from mism_registry.resource import Resource
 
 from mismapi.auth.base import OptionalPrincipalDep
-from mismapi.core.deps import RegistryServiceDep
-from mismapi.schemas.registry import (
-    author_to_dto,
-    container_to_dto,
-    entry_point_to_dto,
-    io_spec_to_dto,
-    pub_to_dto,
-)
-from mismapi.schemas.search import (
-    AggBucketDTO,
-    AggResultDTO,
-    SearchRequest,
-    SearchResponse,
-    SearchResultItem,
-)
+from mismapi.core.deps import CairnsClientDep, RegistryServiceDep, SettingsDep
+from mismapi.schemas.cairns_search import SearchRequest
+from mismapi.schemas.registry import entry_point_to_dto, io_spec_to_dto
+from mismapi.schemas.search import SearchResponseWithRun, SearchResultRun, SearchResultWithRun
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+MDSC_PREFIX = "mdsc:"
 
-@router.post("/search", response_model=SearchResponse)
+
+@router.post("/search", response_model=SearchResponseWithRun)
 async def search_resources(
     body: SearchRequest,
+    request: Request,
+    client: CairnsClientDep,
     service: RegistryServiceDep,
+    settings: SettingsDep,
     principal: OptionalPrincipalDep,
-) -> SearchResponse:
-    """Full-text search across models and datasets with filters and aggregations."""
+) -> SearchResponseWithRun:
+    """Search every catalog CAIRNS indexes, MDSC included.
 
-    query = SearchQuery(
-        text=body.query,
-        filters=tuple(FieldFilter(field=f.field, op=f.op, value=f.value) for f in body.filters),
-        agg_fields=tuple(body.aggs),
-        sort_field=body.sort.field,
-        sort_order=body.sort.order,
-        limit=body.limit,
-        offset=body.offset,
-    )
-
-    result = service.search(query, principal=principal)
-
-    items = [
-        SearchResultItem(
-            id=r.id,
-            name=r.name,
-            resource_type=r.resource_type.value,
-            location_uri=r.location_uri,
-            description=r.description,
-            version=r.version,
-            status=r.version_status.value,
-            owner=r.owner,
-            execution_type=r.execution_type.value if r.execution_type else None,
-            env_build_status=r.env_build_status.value,
-            execution_ref=r.execution_ref,
-            io_spec=io_spec_to_dto(r.io_spec) if r.io_spec else None,
-            entry_points=[entry_point_to_dto(e) for e in r.entry_points],
-            containers=[container_to_dto(c) for c in r.containers],
-            format_tags=list(r.format_tags),
-            authors=[author_to_dto(a) for a in r.authors],
-            organization=r.organization,
-            contact_email=r.contact_email,
-            publications=[pub_to_dto(p) for p in r.publications],
-            funding=list(r.funding),
-            organisms=list(r.organisms),
-            domains=list(r.domains),
-            model_scales=list(r.model_scales),
-            date_published=r.date_published,
-            digest_sha256=r.digest_sha256,
-            size_bytes=r.size_bytes,
-            external_ids=dict(r.external_ids),
-            license=r.license,
-            source_repository=r.source_repository,
-            source_identifier=r.source_identifier,
-            source_url=r.source_url,
-            source_revision=r.source_revision,
-            metadata=dict(r.metadata),
-            created_at=r.created_at,
-            updated_at=r.updated_at,
-            score=result.scores[i] if result.scores else None,
-        )
-        for i, r in enumerate(result.resources)
+    Request and response follow CAIRNS ``POST /search``. Each result also carries
+    ``run``: the caller's run data for an MDSC model, or null.
+    """
+    # `body` validates the request and documents it; CAIRNS gets the raw bytes, since
+    # re-serializing the parsed model coerces values (a midnight datetime becomes a date).
+    response = await client.search(await request.body())
+    ids = [
+        r.record.id.removeprefix(MDSC_PREFIX)
+        for r in response.results
+        if r.record.id.startswith(MDSC_PREFIX)
     ]
 
-    # Populate can_execute for executable models in one FGA round trip.
-    # Non-executable items (datasets, non-runnable models) keep the default False.
-    executable_ids = [item.id for item in items if item.execution_type]
-    if executable_ids:
-        can_execute_map = await service.batch_check_can_execute(principal, model_ids=executable_ids)
-        for item in items:
-            if item.execution_type:
-                item.can_execute = can_execute_map.get(item.id, False)
+    runs: dict[str, SearchResultRun] = {}
+    if ids:
+        try:
+            resources = service.find_approved_by_ids(ids)
+            can_execute = await asyncio.wait_for(
+                service.batch_check_can_execute(
+                    principal, model_ids=[r.id for r in resources if r.execution_type]
+                ),
+                timeout=settings.search_enrichment_timeout_seconds,
+            )
+            runs = {r.id: _run(r, can_execute=can_execute.get(r.id, False)) for r in resources}
+        except TimeoutError:
+            logger.warning(
+                "search_enrichment_timeout ids=%d timeout_seconds=%s",
+                len(ids),
+                settings.search_enrichment_timeout_seconds,
+            )
+        except Exception:
+            logger.exception("search_enrichment_failed ids=%d", len(ids))
 
-    aggs = {
-        field_name: AggResultDTO(
-            buckets=[AggBucketDTO(key=b.key, count=b.count) for b in buckets if b.key]
+    results = [
+        SearchResultWithRun(
+            **dict(r),
+            run=runs.get(r.record.id.removeprefix(MDSC_PREFIX))
+            if r.record.id.startswith(MDSC_PREFIX)
+            else None,
         )
-        for field_name, buckets in result.aggs.items()
-    }
+        for r in response.results
+    ]
+    return SearchResponseWithRun(**{**dict(response), "results": results})
 
-    return SearchResponse(total=result.total, results=items, aggs=aggs)
+
+def _run(r: Resource, *, can_execute: bool) -> SearchResultRun:
+    return SearchResultRun(
+        can_execute=can_execute,
+        execution_type=r.execution_type.value if r.execution_type else None,
+        env_build_status=r.env_build_status.value,
+        image_review_status=r.image_review_status.value,
+        io_spec=io_spec_to_dto(r.io_spec) if r.io_spec else None,
+        entry_points=[entry_point_to_dto(e) for e in r.entry_points],
+    )

@@ -10,6 +10,7 @@ from mismapi.api.v1.models import router as models_router
 from mismapi.api.v1.resource_files import router as resource_files_router
 from mismapi.api.v1.runs import router as runs_router
 from mismapi.api.v1.search import router as search_router
+from mismapi.api.v1.search_records import router as search_records_router
 from mismapi.api.v1.upload_files import router as upload_files_router
 from mismapi.core.settings import get_settings
 
@@ -26,6 +27,7 @@ def build_api_router() -> APIRouter:
     v1_router.include_router(resource_files_router, tags=["Files"])
     v1_router.include_router(search_router, tags=["Search"])
     v1_router.include_router(cairns_router, tags=["CAIRNS"])
+    v1_router.include_router(search_records_router, tags=["Search"])
     v1_router.include_router(upload_files_router, tags=["Files"])
     api_router.include_router(auth_router, tags=["Auth"])
     api_router.include_router(v1_router)

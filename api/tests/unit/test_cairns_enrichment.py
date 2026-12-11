@@ -178,7 +178,8 @@ async def test_get_model_maps_upstream_record() -> None:
     record = await _biomodels_client().get_model("biomd0000000732")
 
     assert record.identifier == "BIOMD0000000732"
-    assert record.url == "https://biomodels.test/BIOMD0000000732"
+    # The public landing page, not the API base the client was configured with.
+    assert record.url == "https://www.biomodels.org/BIOMD0000000732"
     assert record.name == "Kirschner1998_Immunotherapy_Tumour"
     assert record.curation_status == "CURATED"
     assert record.submission_id == "MODEL1006230038"
@@ -346,7 +347,12 @@ def _principal(subject: str) -> AuthenticatedPrincipal:
 
 
 def _imported_resource(
-    model_id: str, *, mism_id: str, owner: str, approved: bool = False
+    model_id: str,
+    *,
+    mism_id: str,
+    owner: str,
+    approved: bool = False,
+    aliases: list[str] | None = None,
 ) -> Resource:
     return Resource(
         id=mism_id,
@@ -359,6 +365,7 @@ def _imported_resource(
         owner=owner,
         source_repository="biomodels",
         source_identifier=model_id,
+        source_alternative_identifiers=aliases or [],
     )
 
 
@@ -465,6 +472,24 @@ def test_approved_copy_wins_over_the_callers_own_draft() -> None:
     body = _recommend([_BIOMODELS_CARD], registry=registry, principal=_principal("user-1"))
 
     assert body["evidence"][0]["mism_model_id"] == "approved"
+
+
+def test_import_is_cross_referenced_by_its_accession_and_its_alias() -> None:
+    """A curated import keys on its MODEL accession; CAIRNS cards carry the BIOMD id."""
+    registry = _registry_holding(
+        _imported_resource(
+            "MODEL1006230038",
+            mism_id="m-1",
+            owner="user-1",
+            approved=True,
+            aliases=["BIOMD0000000732"],
+        )
+    )
+    model_card = {**_BIOMODELS_CARD, "metadata": {"identifier": "MODEL1006230038"}}
+
+    body = _recommend([_BIOMODELS_CARD, model_card], registry=registry)
+
+    assert [c["mism_model_id"] for c in body["evidence"]] == ["m-1", "m-1"]
 
 
 def test_uncatalogued_model_leaves_the_cross_reference_null() -> None:

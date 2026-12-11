@@ -11,6 +11,7 @@ from mism_registry.enums import (
     ResourceVersionStatus,
 )
 from mism_registry.resource import Resource
+from mism_registry.types import Term
 
 from mismapi.core.deps import _get_execution_client, _get_registry_service, _get_settings
 from mismapi.core.errors import APIError
@@ -375,8 +376,8 @@ def test_create_model_forwards_scientific_fields() -> None:
             "location_uri": "irods:///models/sci",
             "execution_type": "python",
             "model_scales": ["cellular", "tissue"],
-            "organisms": ["human"],
-            "domains": ["cardiology"],
+            "organisms": [{"label": "Homo sapiens", "curie": "ncbitaxon:9606"}],
+            "domains": [{"label": "cardiology"}],
             "date_published": "2024-06-01",
         },
     )
@@ -384,8 +385,8 @@ def test_create_model_forwards_scientific_fields() -> None:
     assert response.status_code == 201
     kwargs = service.create_model.call_args.kwargs
     assert kwargs["model_scales"] == ["cellular", "tissue"]
-    assert kwargs["organisms"] == ["human"]
-    assert kwargs["domains"] == ["cardiology"]
+    assert kwargs["organisms"] == [Term(label="Homo sapiens", curie="ncbitaxon:9606")]
+    assert kwargs["domains"] == [Term(label="cardiology")]
     assert str(kwargs["date_published"]) == "2024-06-01"
 
 
@@ -492,7 +493,7 @@ def test_update_model_forwards_new_fields() -> None:
         json={
             "organization": "New Org",
             "contact_email": "new@org.com",
-            "organisms": ["zebrafish"],
+            "organisms": [{"label": "Danio rerio", "curie": "ncbitaxon:7955"}],
             "license": "Apache-2.0",
             "digest_sha256": "newdigest",
             "size_bytes": 8192,
@@ -504,7 +505,7 @@ def test_update_model_forwards_new_fields() -> None:
     kwargs = service.update_model.call_args.kwargs
     assert kwargs["organization"] == "New Org"
     assert kwargs["contact_email"] == "new@org.com"
-    assert kwargs["organisms"] == ["zebrafish"]
+    assert kwargs["organisms"] == [Term(label="Danio rerio", curie="ncbitaxon:7955")]
     assert kwargs["license"] == "Apache-2.0"
     assert kwargs["digest_sha256"] == "newdigest"
     assert kwargs["size_bytes"] == 8192
@@ -540,20 +541,21 @@ def test_get_model_detail_includes_characterization_fields() -> None:
         Container,
         Dependency,
         EntryPoint,
+        Term,
         TestSpec,
     )
 
     resource = dataclasses.replace(
         _make_model(),
         short_description="short",
-        model_class=["ODE model"],
-        formalism=["KISAO:0000019"],
+        model_class=[Term(label="ODE model", curie="mamo:0000046")],
+        formalism=[Term(label="KISAO:0000019")],
         determinism="deterministic",
         time_dynamics="continuous",
         spatial="non-spatial",
         multiscale=True,
-        infectious_agents=["SARS-CoV-2"],
-        proteins_genes=["ACE2"],
+        infectious_agents=[Term(label="SARS-CoV-2", curie="ncbitaxon:2697049")],
+        proteins_genes=[Term(label="ACE2")],
         execution_status="characterized",
         language_name="python",
         language_version=">=3.11",
@@ -580,10 +582,11 @@ def test_get_model_detail_includes_characterization_fields() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["short_description"] == "short"
-    assert payload["model_class"] == ["ODE model"]
+    assert payload["model_class"] == [{"label": "ODE model", "curie": "mamo:0000046"}]
     assert payload["determinism"] == "deterministic"
     assert payload["multiscale"] is True
-    assert payload["infectious_agents"] == ["SARS-CoV-2"]
+    assert payload["infectious_agents"] == [{"label": "SARS-CoV-2", "curie": "ncbitaxon:2697049"}]
+    assert payload["proteins_genes"] == [{"label": "ACE2", "curie": None}]
     assert payload["language_name"] == "python"
     assert payload["execution_status"] == "characterized"
     assert payload["dependencies"][0]["name"] == "numpy"

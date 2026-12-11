@@ -7,10 +7,11 @@ A metadata-package directory holds two YAML files (see metadata-schema
   * ``execution.yaml`` — Section B/C: how to run it + rich I/O detail.
 
 Both wrap leaf values in ``{value, source, confidence}`` / ontology sub-blocks;
-this module unwraps those down to the plain value strings that ``Resource``
-stores (it keeps values only — IRIs/source/confidence are dropped, per the
-library contract). This is the "real ingestion" the library docs defer to the
-discovery API. Ported from the non-packaged ``align_annotation.py`` probe.
+this module unwraps those down to the values that ``Resource`` stores: plain
+strings, and a ``Term`` (label + CURIE) for each ontology-mapped entry.
+Source/confidence are dropped. This is the "real ingestion" the library docs
+defer to the discovery API. Ported from the non-packaged ``align_annotation.py``
+probe.
 """
 
 from __future__ import annotations
@@ -37,8 +38,11 @@ from mism_registry.types import (
     Parameter,
     Publication,
     RelatedResource,
+    Term,
     TestSpec,
 )
+
+from mismapi.services.curies import curie_from_accession, curie_from_iri
 
 # The two files that make up a metadata-package.
 METADATA_FILE = "metadata.yaml"
@@ -84,9 +88,22 @@ def _num(raw: Any, path: str, warnings: list[str], cast: type) -> Any:
         return None
 
 
-def _terms(items: Any) -> list[str]:
-    """Ontology-mapped list ``[{value, iri, ...}]`` -> ``[value]`` (IRIs dropped)."""
-    return [it["value"] for it in items or []]
+def _terms(items: Any) -> list[Term]:
+    """Ontology-mapped list ``[{value, iri, ontology_label, ...}]`` -> ``[Term]``."""
+    return [
+        Term(label=it.get("ontology_label") or it["value"], curie=curie_from_iri(it.get("iri")))
+        for it in items or []
+    ]
+
+
+def _proteins_genes(items: Any) -> list[Term]:
+    """``[{value, identifier: {scheme, value} | null, ...}]`` -> ``[Term]``."""
+    terms = []
+    for it in items or []:
+        identifier = it.get("identifier") or {}
+        curie = curie_from_accession(identifier.get("scheme"), identifier.get("value"))
+        terms.append(Term(label=it["value"], curie=curie))
+    return terms
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -265,7 +282,7 @@ def build_resource_from_package(pkg_dir: Path) -> tuple[Resource, list[str]]:
         health_conditions=_terms(bio.get("health_condition")),
         biological_processes=_terms(bio.get("biological_processes")),
         molecular_entities=_terms(bio.get("molecular_entities")),
-        proteins_genes=[p["value"] for p in bio.get("proteins_genes", []) or []],
+        proteins_genes=_proteins_genes(bio.get("proteins_genes")),
         model_class=_terms(m.get("model_class")),
         formalism=_terms(m.get("formalism")),
         determinism=_s(m.get("determinism")) or "unknown",

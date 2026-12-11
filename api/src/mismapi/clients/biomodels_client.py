@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 _DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 
+# Public landing pages, whatever base_url (possibly a proxy) the API calls go to.
+BIOMODELS_WEB_URL = "https://www.biomodels.org"
+
 # The download redirects to
 # ".../get-files/{submissionId}/{revision}/{submissionId}.{revision}.omex".
 _REVISION_RE = re.compile(r"/get-files/[^/]+/([^/]+)/")
@@ -60,9 +63,6 @@ class BioModelsClient:
     @property
     def configured(self) -> bool:
         return bool(self._base_url)
-
-    def model_url(self, model_id: str) -> str:
-        return f"{self._base_url}/{model_id}"
 
     # ── Single record ───────────────────────────────────────────────
 
@@ -118,8 +118,9 @@ class BioModelsClient:
                 detail=f"BioModels returned an unparseable record for {normalized}.",
             ) from exc
 
+        landing_id = record.publication_id or record.submission_id or normalized
         return record.model_copy(
-            update={"identifier": normalized, "url": self.model_url(normalized)}
+            update={"identifier": normalized, "url": f"{BIOMODELS_WEB_URL}/{landing_id}"}
         )
 
     # ── Archive download ────────────────────────────────────────────
