@@ -29,6 +29,10 @@ RUN uv sync --frozen --no-dev
 USER app
 
 ENV PATH="/app/.venv/bin:${PATH}"
+# bioregistry's pystow creates its data and config directories on import, and the
+# runtime user has no writable home.
+ENV PYSTOW_HOME=/tmp/pystow \
+    PYSTOW_CONFIG_HOME=/tmp/pystow-config
 
 EXPOSE ${PORT}
 
