@@ -70,7 +70,6 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter
-from pathvalidate import sanitize_filename
 
 from mismapi.api.v1.models import _model_response
 from mismapi.auth.base import (
@@ -93,7 +92,7 @@ from mismapi.schemas.tus import (
 )
 from mismapi.services.registry_service import RegistryService
 from mismapi.services.upload_session_store_service import UploadSessionStoreService
-from mismapi.utils import upload_dir
+from mismapi.utils import sanitize_upload_filename, upload_dir
 
 logger = logging.getLogger(__name__)
 
@@ -141,16 +140,8 @@ def _extract_sanitized_filename(payload: TusHookRequest) -> str:
             detail="Upload filename is missing. Please choose a file and try again.",
         )
 
-    filename = str(
-        sanitize_filename(
-            raw_filename,
-            replacement_text="_",
-            platform="universal",
-            max_len=255,
-            validate_after_sanitize=True,
-        )
-    ).strip()
-    if not filename or filename in {".", ".."}:
+    filename = sanitize_upload_filename(raw_filename)
+    if filename is None:
         raise APIError(
             status_code=400,
             code="invalid_filename",

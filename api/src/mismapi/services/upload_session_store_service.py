@@ -6,8 +6,10 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 from redis.asyncio import Redis
+from redis.asyncio.lock import Lock
 
 from mismapi.core.errors import APIError
+from mismapi.schemas.archive_import import ArchiveExtractJob
 from mismapi.schemas.auth import TusUploadRecord, UploadTokenClaims
 
 logger = logging.getLogger(__name__)
@@ -15,6 +17,8 @@ logger = logging.getLogger(__name__)
 UPLOAD_TOKEN_KEY_PREFIX: str = "upload_token:"
 TUS_UPLOAD_KEY_PREFIX: str = "tus_upload:"
 TUS_FILENAME_LOCK_KEY_PREFIX: str = "tus_filename_lock:"
+ARCHIVE_EXTRACT_LOCK_KEY_PREFIX: str = "archive_extract_lock:"
+ARCHIVE_EXTRACT_JOB_KEY_PREFIX: str = "archive_extract_job:"
 
 # Compare-and-swap release: only delete the lock if its current value matches the caller's
 # owner token. Prevents a stale post-finish / pre-terminate from releasing a
@@ -207,3 +211,34 @@ class UploadSessionStoreService:
             Awaitable[Any],
             self.redis.eval(_RELEASE_FILENAME_LOCK_LUA, 1, key, owner),  # pyright: ignore[reportUnknownMemberType]
         )
+
+    # ── Archive extraction ──────────────────────────────────────────
+    #
+    # One extraction at a time per model; the lock also tells GET whether the
+    # worker running a "running" job is still alive.
+
+    def extraction_lock(self, resource_id: str, *, ttl_seconds: int) -> Lock:
+        """redis-py's lock for the model (acquire with ``blocking=False``)."""
+        # thread_local=False: the request acquires it and a background task releases it.
+        return self.redis.lock(
+            f"{ARCHIVE_EXTRACT_LOCK_KEY_PREFIX}{resource_id}",
+            timeout=ttl_seconds,
+            thread_local=False,
+        )
+
+    async def extraction_in_progress(self, resource_id: str) -> bool:
+        return bool(await self.redis.exists(f"{ARCHIVE_EXTRACT_LOCK_KEY_PREFIX}{resource_id}"))
+
+    async def save_extract_job(self, job: ArchiveExtractJob, *, ttl_seconds: int) -> None:
+        await self.redis.set(
+            f"{ARCHIVE_EXTRACT_JOB_KEY_PREFIX}{job.model_id}", job.model_dump_json(), ex=ttl_seconds
+        )
+
+    async def get_extract_job(self, resource_id: str) -> ArchiveExtractJob | None:
+        raw = await self.redis.get(f"{ARCHIVE_EXTRACT_JOB_KEY_PREFIX}{resource_id}")
+        if raw is None:
+            return None
+        try:
+            return ArchiveExtractJob.model_validate_json(raw)
+        except (ValueError, ValidationError):
+            return None

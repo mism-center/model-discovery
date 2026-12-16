@@ -55,6 +55,40 @@ class _InMemoryAsyncRedis:
                 removed += 1
         return removed
 
+    async def exists(self, key: str) -> int:
+        return int(key in self._data)
+
+    async def scan_iter(self, match: str, count: int = 10):  # type: ignore[no-untyped-def]  # noqa: ARG002
+        prefix = match.removesuffix("*")
+        for key in list(self._data):
+            if key.startswith(prefix):
+                yield key.encode()
+
+    def lock(  # noqa: ARG002
+        self, name: str, timeout: float | None = None, thread_local: bool = True
+    ) -> _FakeLock:
+        return _FakeLock(self, name)
+
+
+class _FakeLock:
+    """Stand-in for `redis.asyncio.lock.Lock` (non-blocking acquire, owned release)."""
+
+    def __init__(self, fake: _InMemoryAsyncRedis, name: str) -> None:
+        self._fake, self._name, self._token = fake, name, object().__repr__().encode()
+
+    async def acquire(self, blocking: bool = True) -> bool:  # noqa: ARG002
+        if self._name in self._fake._data:
+            return False
+        self._fake._data[self._name] = self._token
+        return True
+
+    async def release(self) -> None:
+        from redis.exceptions import LockNotOwnedError
+
+        if self._fake._data.get(self._name) != self._token:
+            raise LockNotOwnedError("not owned")
+        del self._fake._data[self._name]
+
 
 def _make_service() -> tuple[UploadSessionStoreService, _InMemoryAsyncRedis]:
     fake_redis = _InMemoryAsyncRedis()
@@ -111,3 +145,38 @@ async def test_mint_consume_consume_rejects_second_consume() -> None:
 
     assert exc_info.value.status_code == 401
     assert exc_info.value.code == "auth_upload_token_invalid"
+
+
+# ── archive extraction ──────────────────────────────────────────────
+
+
+async def test_extraction_lock_is_exclusive_and_visible_to_pre_create() -> None:
+    service, _ = _make_service()
+    first = service.extraction_lock("m1", ttl_seconds=60)
+    second = service.extraction_lock("m1", ttl_seconds=60)
+
+    assert await first.acquire(blocking=False)
+    assert not await second.acquire(blocking=False)
+    assert await service.extraction_in_progress("m1")
+    assert not await service.extraction_in_progress("m2")
+
+    await first.release()
+    assert not await service.extraction_in_progress("m1")
+
+
+async def test_extract_job_round_trips() -> None:
+    from datetime import UTC, datetime
+
+    from mismapi.schemas.archive_import import ArchiveExtractJob
+
+    service, _ = _make_service()
+    job = ArchiveExtractJob(
+        job_id="j1",
+        model_id="m1",
+        filename="a.zip",
+        state="running",
+        created_at=datetime(2026, 12, 7, tzinfo=UTC),
+    )
+    await service.save_extract_job(job, ttl_seconds=60)
+    assert await service.get_extract_job("m1") == job
+    assert await service.get_extract_job("m2") is None

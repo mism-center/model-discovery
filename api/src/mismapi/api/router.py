@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from mismapi.api.auth import router as auth_router
 from mismapi.api.internal import router as internal_router
+from mismapi.api.v1.archive_import import router as archive_import_router
 from mismapi.api.v1.cairns import router as cairns_router
 from mismapi.api.v1.datasets import router as datasets_router
 from mismapi.api.v1.github_import import router as github_import_router
@@ -20,6 +21,7 @@ def build_api_router() -> APIRouter:
     v1_router = APIRouter(prefix="/v1")
     v1_router.include_router(models_router, tags=["Models"])
     v1_router.include_router(github_import_router, tags=["Models"])
+    v1_router.include_router(archive_import_router, tags=["Models"])
     v1_router.include_router(imports_router, tags=["Imports"])
     v1_router.include_router(datasets_router, tags=["Datasets"])
     v1_router.include_router(runs_router, tags=["Runs"])
