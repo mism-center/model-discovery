@@ -1,3 +1,7 @@
 #!/bin/sh
-cd ui && npx lint-staged && npm run typecheck
-cd ../api && make lint format-check typecheck test-unit
+cd ui
+npx lint-staged
+npm run typecheck
+git diff --cached --quiet -- . || npm test
+cd ../api
+make lint format-check typecheck test-unit

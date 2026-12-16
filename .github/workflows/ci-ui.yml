@@ -1,4 +1,4 @@
-# CI for the UI: linting, formatting, type checking, production build, and Docker image build.
+# CI for the UI: linting, formatting, type checking, unit tests, production build, and Docker image build.
 name: CI (UI)
 
 on:
@@ -37,6 +37,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm run test:coverage
 
       - name: Build
         run: npm run build

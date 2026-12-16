@@ -8,7 +8,7 @@ IMAGE_RUN_ARGS ?=
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install dev build start run test lint lint-fix format format-check typecheck check ci clean image-build image-run image-push
+.PHONY: help install dev build start run test test-coverage lint lint-fix format format-check typecheck check ci clean image-build image-run image-push
 
 ## Show available targets (default)
 help:
@@ -46,8 +46,13 @@ start:
 run: build
 	PORT=$(PORT) npm run start
 
-## Run the currently configured frontend verification suite (currently the static quality checks)
-test: check
+## Run the unit tests
+test:
+	npm test
+
+## Run the unit tests with a coverage report (HTML report in coverage/)
+test-coverage:
+	npm run test:coverage
 
 ## Run ESLint
 lint:
@@ -70,7 +75,7 @@ typecheck:
 	npm run typecheck
 
 ## Run the main frontend quality checks (except lint, since that currently takes forever)
-check: format-check typecheck build
+check: format-check typecheck test build
 
 ## CI-friendly alias for the frontend quality checks
 ci: check
