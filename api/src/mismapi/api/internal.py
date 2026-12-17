@@ -219,6 +219,7 @@ async def _handle_pre_create(
     upload_session_store: UploadSessionStoreService,
     service: RegistryService,
     storage_mount_path: str,
+    tusd_storage_root: str = "",
 ) -> TusHookResponse:
     """
     Return a successful `HookResponse` when the principal owns the model, the
@@ -366,10 +367,17 @@ async def _handle_pre_create(
         upload_file_path,
     )
 
+    # tusd writes the data to an absolute Storage.Path as given, but joins a
+    # relative one onto its --upload-dir (see TUSD_STORAGE_ROOT in settings).
+    storage_path = (
+        f"{tusd_storage_root.rstrip('/')}/{upload_file_path}"
+        if tusd_storage_root
+        else upload_file_path
+    )
     return TusHookResponse(
         ChangeFileInfo=FileInfoChanges(
             ID=tus_upload_id,
-            Storage=Storage(Path=upload_file_path),
+            Storage=Storage(Path=storage_path),
         )
     )
 
@@ -494,6 +502,7 @@ async def tusd_hooks(
             upload_session_store,
             service,
             settings.irods_mount_path,
+            settings.tusd_storage_root,
         )
 
     if event_type == TUSD_HOOK_POST_FINISH:
