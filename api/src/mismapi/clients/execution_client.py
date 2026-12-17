@@ -100,9 +100,12 @@ class ExecutionClient:
         resource_id: str,
         prompt: str,
         annotation_subpath: str = "metadata-package",
+        model: str = "",
     ) -> dict[str, Any]:
         """POST /api/v1/builds  →  kick off an env-build job for an approved model.
 
+        ``model`` is the LLM the agent runs on (exec sets it as AI_MODEL). Blank
+        is left out so envagent's default applies (exec 422s on a blank value).
         Returns ``{resource_id, job_name, run_id, model_repo, status}``.
         """
         if self._stub_upstream:
@@ -115,15 +118,14 @@ class ExecutionClient:
                 "status": "stub",
             }
 
-        return await self._post(
-            "/api/v1/builds",
-            json={
-                "resource_id": resource_id,
-                "annotation_subpath": annotation_subpath,
-                "prompt": prompt,
-            },
-            expected=200,
-        )
+        payload: dict[str, Any] = {
+            "resource_id": resource_id,
+            "annotation_subpath": annotation_subpath,
+            "prompt": prompt,
+        }
+        if model:
+            payload["model"] = model
+        return await self._post("/api/v1/builds", json=payload, expected=200)
 
     # ── Status polling ──────────────────────────────────────────────
 
