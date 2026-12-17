@@ -30,7 +30,6 @@ jobs:
         make test-unit
         make test-integration
         make functional-up
-        trap 'make functional-down' EXIT
         make test-functional || { docker compose -f ../docker-compose.test.yaml logs; exit 1; }
 
   image:
