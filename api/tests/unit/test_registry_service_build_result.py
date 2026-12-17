@@ -180,7 +180,13 @@ def _rr_service() -> tuple[RegistryService, InMemoryRegistry]:
 
 
 def _rr_result() -> BuildResultCallback:
-    item = {"bindings": {}, "failed_rung": None, "failure_class": None, "l3_claim": None}
+    # Fields every entry_point_results row carries; typed so mypy accepts the mixed values.
+    item: dict[str, Any] = {
+        "bindings": {},
+        "failed_rung": None,
+        "failure_class": None,
+        "l3_claim": None,
+    }
     return _result(
         verdict={
             "job_id": "job-rr",

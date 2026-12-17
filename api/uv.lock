@@ -635,7 +635,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.116.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
-    { name = "mism-registry", extras = ["postgres"], git = "https://github.com/mism-center/metadata-schema.git?rev=feature%2FMISM-296" },
+    { name = "mism-registry", extras = ["postgres"], git = "https://github.com/mism-center/metadata-schema.git?rev=v1.1.0" },
     { name = "pathvalidate", specifier = ">=3.3.1" },
     { name = "pydantic-settings", specifier = ">=2.10.1" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.1" },
@@ -658,8 +658,8 @@ dev = [
 
 [[package]]
 name = "mism-registry"
-version = "0.1.0"
-source = { git = "https://github.com/mism-center/metadata-schema.git?rev=feature%2FMISM-296#2cca7116895f36cf44643db6d32e4739d9125745" }
+version = "1.1.0"
+source = { git = "https://github.com/mism-center/metadata-schema.git?rev=v1.1.0#f861eddda90895920aa3b7bebdc6573f33c75286" }
 
 [package.optional-dependencies]
 postgres = [
