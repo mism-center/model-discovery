@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -53,8 +54,9 @@ def _make_app_with_service(
     *,
     authenticated: bool = True,
     execution: MagicMock | None = None,
+    **setting_overrides: Any,
 ) -> TestClient:
-    settings = minimal_oidc_settings()
+    settings = minimal_oidc_settings(**setting_overrides)
     app = create_app(settings=settings)
     if authenticated:
         override_principal(app)
@@ -1021,13 +1023,14 @@ def test_update_model_omitted_location_uri_is_no_op() -> None:
 
 def _review_client_with_exec(
     approve_status: ResourceRegistrationStatus,
+    **setting_overrides: Any,
 ) -> tuple[TestClient, AsyncMock]:
     """Review endpoint wired to a mock service plus a mock ExecutionClient.build."""
     service = MagicMock(spec=RegistryService)
     service.review_metadata_package.return_value = _make_model(registration_status=approve_status)
     execution = MagicMock()
     execution.build = AsyncMock(return_value={"resource_id": "m-1", "status": "submitted"})
-    client = _make_app_with_service(service, execution=execution)
+    client = _make_app_with_service(service, execution=execution, **setting_overrides)
     return client, execution.build
 
 
@@ -1037,6 +1040,15 @@ def test_review_approve_launches_env_build() -> None:
     assert response.status_code == 200
     build.assert_awaited_once()
     assert build.call_args.kwargs["resource_id"] == "m-1"
+
+
+def test_review_approve_forwards_build_model() -> None:
+    """BUILD_JOB_MODEL reaches ExecutionClient.build, like ANNOTATION_MODEL for annotation."""
+    client, build = _review_client_with_exec(
+        ResourceRegistrationStatus.APPROVED, BUILD_JOB_MODEL="gpt-4o-mini"
+    )
+    client.post("/api/v1/models/m-1/review", json={"approve": True})
+    assert build.call_args.kwargs["model"] == "gpt-4o-mini"
 
 
 def test_review_reject_skips_env_build() -> None:
