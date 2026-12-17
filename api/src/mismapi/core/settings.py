@@ -49,6 +49,12 @@ class Settings(BaseSettings):
 
     # tusd
     tusd_base_url: BaseUrl = Field(alias="TUSD_BASE_URL")
+    # Where tusd mounts the upload storage (e.g. "/data"). When set, pre-create
+    # hands tusd an absolute data path under it, so tusd's --upload-dir (its
+    # .info/.lock files) can live on a separate volume. Needed when the storage
+    # share can't hard-link (Azure Files SMB), which tusd's file locks require.
+    # Empty: a path relative to --upload-dir (data, info and locks together).
+    tusd_storage_root: str = Field(default="", alias="TUSD_STORAGE_ROOT", pattern=r"^(/.*)?$")
     upload_max_bytes: int = Field(default=1024 * 1024 * 500, alias="UPLOAD_MAX_BYTES", gt=0)
 
     # iRODS

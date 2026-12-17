@@ -183,6 +183,31 @@ async def test_handle_pre_create_sets_flat_storage_path_from_filename(tmp_path: 
     upload_session_store_mock.release_filename_lock.assert_not_called()
 
 
+async def test_handle_pre_create_uses_absolute_storage_path_under_tusd_root(
+    tmp_path: Path,
+) -> None:
+    """With TUSD_STORAGE_ROOT set, tusd gets an absolute data path, so its
+    --upload-dir (info/lock files) can sit on a different volume."""
+    resource_id = "model-123"
+    claims = UploadTokenClaims(
+        user_id="user-1", max_bytes=10_000, allowed_path=f"{resource_id}/{VERSION}"
+    )
+    response = await _handle_pre_create(
+        _pre_create_payload(resource_id=resource_id, upload_token="token-1"),
+        cast(UploadSessionStoreService, _make_upload_session_store_mock(claims=claims)),
+        cast(RegistryService, _make_service_mock()),
+        str(tmp_path),
+        "/data/",
+    )
+
+    assert response.change_file_info is not None
+    assert response.change_file_info.storage is not None
+    assert response.change_file_info.storage.path == f"/data/{resource_id}/{VERSION}/model.bin"
+    # The upload ID (where tusd keeps .info/.lock) stays relative.
+    assert response.change_file_info.id is not None
+    assert response.change_file_info.id.startswith(f"{resource_id}/{VERSION}/.uploads/")
+
+
 async def test_handle_pre_create_returns_tus_rejection_for_missing_token(tmp_path: Path) -> None:
     payload = _pre_create_payload(resource_id="model-123", upload_token="")
     payload.event.upload.metadata.pop("upload_token")
