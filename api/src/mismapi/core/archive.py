@@ -35,7 +35,7 @@ import tarfile
 import zipfile
 import zlib
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import IO, BinaryIO, Literal, cast
@@ -200,7 +200,11 @@ def _extract_zip(
                     # A member failing its CRC check must not leave a partial file.
                     (dest_dir / rel).unlink(missing_ok=True)
                     raise
-                path.chmod(0o644)
+                # Best effort, as tarfile treats a failed chmod: on a share with
+                # fixed modes (Azure Files SMB: file_mode=0777, files owned by
+                # root) a non-root process gets EPERM, and the bytes are fine.
+                with suppress(PermissionError):
+                    path.chmod(0o644)
                 count += 1
                 total += info.file_size
     return ExtractedArchive(file_count=count, total_bytes=total, skipped=skipped)
