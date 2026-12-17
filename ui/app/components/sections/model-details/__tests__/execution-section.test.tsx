@@ -411,6 +411,39 @@ describe('ExecutionSection', () => {
     expect(field('--data')).toHaveTextContent(exactly('Input CSV'));
   });
 
+  it('shows each entry point status from its verification field, with the note', () => {
+    renderSection({
+      entry_points: [
+        {
+          command: 'python run.py',
+          purpose: 'Run the simulation',
+          verification: {
+            status: 'verified',
+            note: 'ran with END_TIME=10',
+            job_id: 'job-1',
+          },
+        },
+        {
+          command: 'python fit.py',
+          purpose: '',
+          verification: {
+            status: 'failed',
+            note: 'RUNTIME_ERROR L3',
+            job_id: 'job-1',
+          },
+        },
+        { command: 'python plot.py', purpose: '' },
+      ],
+    });
+
+    expect(screen.getByText('Verified by envbuild')).toBeInTheDocument();
+    expect(screen.getByText('ran with END_TIME=10')).toBeInTheDocument();
+    expect(screen.getByText('Failed in envbuild')).toBeInTheDocument();
+    expect(screen.getByText('RUNTIME_ERROR L3')).toBeInTheDocument();
+    // Never run by envbuild: said plainly, not inferred from the purpose text.
+    expect(screen.getByText('Not validated')).toBeInTheDocument();
+  });
+
   it("shows the test framework and invocation under 'Tests'", () => {
     renderSection({
       tests: { framework: 'pytest', invocation: 'pytest tests/' },

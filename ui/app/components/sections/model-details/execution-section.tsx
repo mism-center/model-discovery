@@ -4,6 +4,7 @@ import cn from 'classnames';
 import type { ModelDetailResponse } from '~/api/endpoints/models';
 import { formatMonthYear } from '~/utils/format';
 import {
+  Chip,
   Field,
   SectionAbsence,
   SectionCard,
@@ -311,6 +312,26 @@ function DependenciesBody({
   );
 }
 
+type EntryVerification = NonNullable<
+  ModelDetailResponse['entry_points']
+>[number]['verification'];
+
+/**
+ * envbuild's result for one entry point. Read from the structured
+ * `verification` field, never from `purpose`: prose such as "not yet
+ * validated" goes stale the moment a build runs the entry.
+ */
+const VERIFICATION_LABELS: Record<string, string> = {
+  verified: 'Verified by envbuild',
+  weak: 'Ran in envbuild, showed no result',
+  failed: 'Failed in envbuild',
+  skipped: 'Not run by envbuild',
+};
+
+function verificationLabel(v: EntryVerification): string {
+  return (v && VERIFICATION_LABELS[v.status]) ?? 'Not validated';
+}
+
 function EntryPointsBody({
   entryPoints,
 }: {
@@ -326,6 +347,20 @@ function EntryPointsBody({
           <code className="block rounded bg-default-100 px-2 py-1 font-mono text-xs text-default-900">
             {e.command}
           </code>
+          <div className="mt-1.5 ml-4 flex flex-wrap items-center gap-2">
+            <Chip
+              tone={
+                e.verification?.status === 'verified' ? 'primary' : 'neutral'
+              }
+            >
+              {verificationLabel(e.verification)}
+            </Chip>
+            {e.verification?.note && (
+              <span className="text-xs text-default-800">
+                {e.verification.note}
+              </span>
+            )}
+          </div>
           {(e.purpose || hasItems(e.arguments)) && (
             // `space-y-2` rather than a margin on the list, so an entry with
             // arguments but no purpose gets no stray leading gap.

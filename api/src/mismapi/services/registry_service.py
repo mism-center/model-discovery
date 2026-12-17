@@ -50,6 +50,7 @@ from mism_registry.types import (
     IOSpec,
     Output,
     Publication,
+    Verification,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -1636,6 +1637,93 @@ class RegistryService:
         self._session.close()
 
 
+def _norm(command: str | None) -> str:
+    """Whitespace-insensitive command key: YAML folding must not break a match."""
+    return " ".join((command or "").split())
+
+
+def _typed(value: Any, data_type: str | None) -> Any:
+    """A bound value as the argument's declared type, when it parses as one."""
+    cast = {"int": int, "float": float}.get(data_type or "")
+    try:
+        return cast(value) if cast else value
+    except (TypeError, ValueError):
+        return value
+
+
+def _mark(entry: EntryPoint, item: dict[str, Any], job_id: str) -> EntryPoint:
+    """``entry`` with envagent's result for it. A verified run's bound value
+    becomes the default of any argument that had none, so the stored entry
+    renders (``EntryPoint.to_cli``) as the command that was proven instead of
+    dropping the blank and crashing."""
+    status = str(item.get("status") or "skipped")
+    binds = item.get("bindings") or {}
+    args = entry.arguments
+    if status == "verified" and binds:
+        args = tuple(
+            dataclasses.replace(a, default=_typed(binds[a.name.strip("<>")], a.data_type))
+            if a.default is None and a.name.strip("<>") in binds
+            else a
+            for a in args
+        )
+    if status == "verified":
+        note = "ran with " + ", ".join(f"{k}={v}" for k, v in binds.items()) if binds else ""
+    elif status == "failed":
+        note = " ".join(str(x) for x in (item.get("failure_class"), item.get("failed_rung")) if x)
+    else:
+        note = str(item.get("l3_claim") if status == "weak" else item.get("reason") or "")
+    return dataclasses.replace(
+        entry,
+        arguments=args,
+        verification=Verification(status=status, note=note[:300], job_id=job_id),
+    )
+
+
+def _apply_entry_results(resource: Resource, result: BuildResultCallback) -> None:
+    """Record envagent's per-entry results on the model's entry points.
+
+    Matched on the annotation's own ``template``, never on the filled command:
+    matching the filled string listed one libroadrunner run twice on mism-dev
+    (the template, and ``... BIOMD0000000012_url.xml 10`` as "verified by
+    envbuild"). Status goes in ``verification``, not ``purpose``. Every entry
+    this build did not report loses any older status: it described another image.
+    The proven entry goes first; a proven command the annotation does not list
+    (a repo example) is added once.
+    """
+    job_id = str(result.verdict.get("job_id") or result.run_id)
+    items = [i for i in result.verdict.get("entry_point_results") or [] if isinstance(i, dict)]
+    primary = next((i for i in items if i.get("primary")), None)
+    if not items:
+        # Verdicts from before per-entry results carry only the proven command.
+        primary = {"command": result.entry_command, "status": "verified", "primary": True}
+    by_template = {_norm(i["template"]): i for i in items if i.get("template")}
+    eps = [
+        _mark(e, by_template[_norm(e.command)], job_id)
+        if _norm(e.command) in by_template
+        else dataclasses.replace(e, verification=None)
+        for e in resource.entry_points
+    ]
+    if not (primary and primary.get("command")):
+        resource.entry_points = eps
+        return
+    key = _norm(primary.get("template") or primary["command"])
+    found = next((e for e in eps if _norm(e.command) == key), None)
+    if found is None:
+        proven = _mark(
+            EntryPoint(
+                command=primary["command"],
+                purpose="" if primary.get("template") else "repo example run by envbuild",
+            ),
+            primary,
+            job_id,
+        )
+    else:
+        # Already marked when it matched a template; an unlisted command (a repo
+        # example added by an earlier build, or a legacy verdict) is marked here.
+        proven = found if primary.get("template") else _mark(found, primary, job_id)
+    resource.entry_points = [proven, *(e for e in eps if e is not found)]
+
+
 def _apply_verified_build(resource: Resource, result: BuildResultCallback) -> None:
     """Write a verified build's image, entry point and output location onto
     ``resource`` in place (caller persists)."""
@@ -1652,12 +1740,7 @@ def _apply_verified_build(resource: Resource, result: BuildResultCallback) -> No
     resource.image_reviewed_at = datetime.now(UTC)
     resource.image_rejection_reason = ""
 
-    # envagent proves exactly one command; keep the rest, proven one first.
-    cmd = result.entry_command
-    if cmd:
-        match = next((e for e in resource.entry_points if e.command == cmd), None)
-        proven = match or EntryPoint(command=cmd, purpose="verified by envbuild")
-        resource.entry_points = [proven, *(e for e in resource.entry_points if e is not match)]
+    _apply_entry_results(resource, result)
 
     # output_path is the default destination for outputs that don't name one.
     mount = result.runtime.mount if result.runtime else None

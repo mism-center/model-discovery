@@ -165,10 +165,19 @@ class IODetailDTO(BaseModel):
     experiment_protocol: ExperimentProtocolDTO | None = None
 
 
+class VerificationDTO(BaseModel):
+    """What envbuild found when it ran an entry point; null = never run."""
+
+    status: str  # verified | weak | failed | skipped
+    note: str = ""
+    job_id: str = ""
+
+
 class EntryPointDTO(BaseModel):
     command: str
     purpose: str = ""
     arguments: list[ArgumentDTO] = Field(default_factory=list)
+    verification: VerificationDTO | None = None
 
 
 class TestSpecDTO(BaseModel):
@@ -320,6 +329,15 @@ def entry_point_to_dto(e: EntryPoint) -> EntryPointDTO:
         command=e.command,
         purpose=e.purpose,
         arguments=[argument_to_dto(a) for a in e.arguments],
+        verification=(
+            VerificationDTO(
+                status=e.verification.status,
+                note=e.verification.note,
+                job_id=e.verification.job_id,
+            )
+            if e.verification
+            else None
+        ),
     )
 
 

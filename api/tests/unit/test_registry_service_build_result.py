@@ -22,7 +22,7 @@ from mism_registry.enums import (
 )
 from mism_registry.in_memory import InMemoryRegistry
 from mism_registry.resource import Resource
-from mism_registry.types import EntryPoint, IODetail, Output
+from mism_registry.types import Argument, EntryPoint, IODetail, Output, Verification
 
 from mismapi.core.errors import APIError
 from mismapi.schemas.registry import BuildResultCallback
@@ -148,6 +148,130 @@ def test_replay_of_applied_build_is_noop() -> None:
     again = service.apply_build_result(_result())
     assert again.env_build_status == EnvBuildStatus.RUNNABLE
     assert again.entry_points == first.entry_points
+
+
+RR = (
+    'python -c "import roadrunner,sys; print(roadrunner.RoadRunner(sys.argv[1])'
+    '.simulate(0, float(sys.argv[2]), 1000))" <MODEL> <END_TIME>'
+)
+SBML = "BIOMD0000000012_url.xml"
+RR_RUN = RR.replace("<MODEL>", SBML).replace("<END_TIME>", "10")
+
+
+def _rr_service() -> tuple[RegistryService, InMemoryRegistry]:
+    """The mism-dev Repressilator: one templated entry, END_TIME without a default."""
+    return _service(
+        entry_points=[
+            EntryPoint(
+                command=RR,
+                purpose="libroadrunner runner",
+                arguments=(
+                    Argument(name="MODEL", default=SBML, data_type="path", position=1),
+                    Argument(name="END_TIME", default=None, data_type="float", position=2),
+                ),
+            ),
+            EntryPoint(command="CopasiSE model.cps"),
+            EntryPoint(
+                command="python old.py",
+                verification=Verification(status="verified", job_id="older-job"),
+            ),
+        ]
+    )
+
+
+def _rr_result() -> BuildResultCallback:
+    item = {"bindings": {}, "failed_rung": None, "failure_class": None, "l3_claim": None}
+    return _result(
+        verdict={
+            "job_id": "job-rr",
+            "entrypoint_used": RR_RUN,
+            "entry_point_results": [
+                {
+                    **item,
+                    "template": RR,
+                    "command": RR_RUN,
+                    "primary": True,
+                    "status": "verified",
+                    "bindings": {"MODEL": SBML, "END_TIME": "10"},
+                },
+                {
+                    **item,
+                    "template": "CopasiSE  model.cps",  # whitespace differs: still the same entry
+                    "command": "CopasiSE model.cps",
+                    "primary": False,
+                    "status": "failed",
+                    "failure_class": "RUNTIME_ERROR",
+                    "failed_rung": "L3",
+                },
+            ],
+        }
+    )
+
+
+def test_verified_template_is_marked_not_duplicated() -> None:
+    """The filled command envagent ran is the template's entry, not a new one."""
+    service, _ = _rr_service()
+    r = service.apply_build_result(_rr_result())
+
+    assert [e.command for e in r.entry_points] == [RR, "CopasiSE model.cps", "python old.py"]
+    rr, copasi, old = r.entry_points
+    assert rr.verification == Verification(
+        status="verified", note=f"ran with MODEL={SBML}, END_TIME=10", job_id="job-rr"
+    )
+    assert rr.purpose == "libroadrunner runner"  # status never rewrites the prose
+    # The proven value fills the blank that had no default, typed as declared,
+    # so the stored entry renders the command that ran instead of dropping it.
+    assert [a.default for a in rr.arguments] == [SBML, 10.0]
+    assert rr.to_cli().endswith(f"{SBML} 10.0")
+    assert copasi.verification == Verification(
+        status="failed", note="RUNTIME_ERROR L3", job_id="job-rr"
+    )
+    assert old.verification is None  # described an older image
+
+
+def test_replay_of_entry_results_is_noop() -> None:
+    service, _ = _rr_service()
+    first = service.apply_build_result(_rr_result())
+    again = service.apply_build_result(_rr_result())
+    assert again.entry_points == first.entry_points
+
+
+def test_unlisted_primary_is_added_once_as_repo_example() -> None:
+    service, _ = _service(entry_points=[EntryPoint(command="python other.py")])
+    verdict = {
+        "entrypoint_used": "python demo.py",
+        "entry_point_results": [
+            {"template": None, "command": "python demo.py", "primary": True, "status": "verified"},
+            {
+                "template": "python other.py",
+                "command": None,
+                "primary": False,
+                "status": "skipped",
+                "reason": "file_missing: other.py does not exist in the repo",
+            },
+        ],
+    }
+    service.apply_build_result(_result(verdict=verdict))
+    r = service.apply_build_result(_result(verdict=verdict))
+
+    assert [e.command for e in r.entry_points] == ["python demo.py", "python other.py"]
+    demo, other = r.entry_points
+    assert demo.purpose == "repo example run by envbuild"
+    assert demo.verification is not None and demo.verification.status == "verified"
+    assert other.verification is not None and other.verification.status == "skipped"
+    assert other.verification.note.startswith("file_missing")
+
+
+def test_legacy_verdict_marks_proven_command() -> None:
+    """A verdict without entry_point_results: the proven command alone is verified."""
+    service, _ = _service(
+        entry_points=[EntryPoint(command="python other.py"), EntryPoint(command="python run.py")]
+    )
+    r = service.apply_build_result(_result())
+    run, other = r.entry_points
+    assert run.command == "python run.py" and run.purpose == ""
+    assert run.verification is not None and run.verification.status == "verified"
+    assert other.verification is None
 
 
 def test_ready_for_build_steps_through_building() -> None:
