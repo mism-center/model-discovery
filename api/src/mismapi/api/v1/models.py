@@ -454,7 +454,9 @@ async def review_model_metadata_package(
         # ponytail: no retry/sweeper; add one if launch failures show up in logs.
         try:
             build = await execution_client.build(
-                resource_id=model_id, prompt=settings.build_job_prompt
+                resource_id=model_id,
+                prompt=settings.build_job_prompt,
+                model=settings.build_job_model,
             )
             logger.info("Env build launched for %s: %s", model_id, build)
         except APIError:

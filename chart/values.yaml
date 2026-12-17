@@ -79,6 +79,10 @@ gateway:
     ANNOTATION_JOB_PROMPT: ""
     ANNOTATION_OPENAI_BASE_URL: ""
     ANNOTATION_MODEL: "gpt-5.6-luna"
+    # Env-build job — forwarded to POST /api/v1/builds on the execution-platform.
+    # BUILD_JOB_MODEL empty = not sent; envagent's default AI_MODEL applies.
+    BUILD_JOB_PROMPT: ""
+    BUILD_JOB_MODEL: ""
     # CAIRNS recommendation API (currently unauthenticated), empty disables it.
     CAIRNS_API_URL: ""
     CAIRNS_TIMEOUT_SECONDS: "180"

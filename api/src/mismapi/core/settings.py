@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     annotation_model: str = Field(default="gpt-5.6-luna", alias="ANNOTATION_MODEL")
     # Prompt forwarded to POST /api/v1/builds when a model's metadata is approved.
     build_job_prompt: str = Field(default="", alias="BUILD_JOB_PROMPT")
+    # LLM the env-build agent runs on, forwarded to POST /api/v1/builds as `model`.
+    # Empty = not sent, so envagent's default AI_MODEL applies. Pod cpus/memory
+    # are set by the execution-platform (ENVBUILD_CPUS/_MEMORY), not per request.
+    build_job_model: str = Field(default="", alias="BUILD_JOB_MODEL")
 
     # CAIRNS service integration
     # Empty disables the integration, endpoints return 503 when disabled.
