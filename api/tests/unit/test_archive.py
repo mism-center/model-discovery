@@ -44,6 +44,23 @@ def test_extracts_flat_members(tmp_path: Path) -> None:
     assert (tmp_path / "manifest.xml").read_bytes() == b"<omex/>"
 
 
+def test_chmod_refused_by_storage_does_not_fail_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Azure Files SMB fixes file modes; chmod there is EPERM for non-root."""
+
+    def refuse(self: Path, mode: int) -> None:
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(Path, "chmod", refuse)
+    buf = _zip({"model.sbml": b"<sbml/>", "manifest.xml": b"<omex/>"})
+
+    result = extract_zip(buf, tmp_path, max_total_bytes=_LIMIT)
+
+    assert result.file_count == 2
+    assert (tmp_path / "model.sbml").read_bytes() == b"<sbml/>"
+
+
 def test_preserves_nested_directories(tmp_path: Path) -> None:
     buf = _zip({"model/sub/deep.xml": b"x"})
 
