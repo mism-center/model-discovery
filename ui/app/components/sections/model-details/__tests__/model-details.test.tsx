@@ -84,6 +84,7 @@ const SIGNED_OUT_SECTIONS = [
   'Biology',
   'Inputs & outputs',
   'Execution',
+  'Explore activities',
   'Files',
   'Provenance',
 ];
@@ -92,6 +93,7 @@ const SIGNED_IN_SECTIONS = [
   'Biology',
   'Inputs & outputs',
   'Execution',
+  'Explore activities',
   'Files',
   'Run history',
   'Provenance',
@@ -270,6 +272,7 @@ describe('ModelDetailsSection', () => {
         '#biology',
         '#inputs-outputs',
         '#execution',
+        '#explore-activities',
         '#files',
         '#provenance',
       ]);
@@ -318,6 +321,7 @@ describe('ModelDetailsSection', () => {
         'Parameters',
         'Execution',
         'Compute requirements',
+        'Explore activities',
         'Files',
         'Provenance',
       ]);
@@ -335,6 +339,7 @@ describe('ModelDetailsSection', () => {
       ['Biology', 'biology'],
       ['Inputs & outputs', 'inputs-outputs'],
       ['Execution', 'execution'],
+      ['Explore activities', 'explore-activities'],
       ['Files', 'files'],
       ['Run history', 'run-history'],
       ['Provenance', 'provenance'],

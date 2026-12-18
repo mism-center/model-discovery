@@ -9,6 +9,7 @@ import { ApiErrorDisplay } from '~/components/common/api-error-display';
 import { BackToTop } from '~/components/common/back-to-top';
 import { BiologySection } from './biology-section';
 import { ExecutionSection, executionSubsections } from './execution-section';
+import { ExploreActivitiesSection } from './explore-activities-section';
 import { FilesSection } from './files-section';
 import { IOSpecSection, ioSectionSubsections } from './io-spec-section';
 import { ModelCharacterizationSection } from './model-characterization-section';
@@ -54,6 +55,7 @@ const SECTION_DEFS = [
   { title: 'Biology' },
   { title: 'Inputs & outputs' },
   { title: 'Execution' },
+  { title: 'Explore activities' },
   { title: 'Files' },
   { title: 'Run history', requiresUser: true },
   { title: 'Provenance' },
@@ -203,6 +205,7 @@ function Body({
       <BiologySection model={model} />
       <IOSpecSection model={model} />
       <ExecutionSection model={model} />
+      <ExploreActivitiesSection model={model} />
       <FilesSection modelId={modelId} />
       {showRunHistory && <RunHistorySection modelId={modelId} />}
       <ProvenanceSection model={model} />
