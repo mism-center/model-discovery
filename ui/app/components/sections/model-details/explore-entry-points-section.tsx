@@ -120,7 +120,7 @@ export function ExploreEntryPointsSection({
   const entryPoints = model.entry_points ?? [];
   return (
     <SectionCard
-      title="Explore Entry Points"
+      title="Explore entry points"
       description="Explore available entry points for this model."
     >
       {entryPoints.length === 0 ? (

@@ -53,7 +53,7 @@ const SECTION_DEFS = [
   { title: OVERVIEW_TITLE },
   { title: 'Model characterization' },
   { title: 'Biology' },
-  { title: 'Explore Entry Points' },
+  { title: 'Explore entry points' },
   { title: 'Inputs & outputs' },
   { title: 'Execution' },
   { title: 'Files' },

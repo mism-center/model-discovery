@@ -40,7 +40,7 @@ describe('ExploreEntryPointsSection', () => {
     ]);
 
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Explore Entry Points' })
+      screen.getByRole('heading', { level: 2, name: 'Explore entry points' })
     ).toBeInTheDocument();
     expect(
       screen.getByText('Explore available entry points for this model.')
