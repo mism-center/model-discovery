@@ -53,9 +53,9 @@ const SECTION_DEFS = [
   { title: OVERVIEW_TITLE },
   { title: 'Model characterization' },
   { title: 'Biology' },
+  { title: 'Explore activities' },
   { title: 'Inputs & outputs' },
   { title: 'Execution' },
-  { title: 'Explore activities' },
   { title: 'Files' },
   { title: 'Run history', requiresUser: true },
   { title: 'Provenance' },
@@ -203,9 +203,9 @@ function Body({
       <ModelHeader model={model} />
       <ModelCharacterizationSection model={model} />
       <BiologySection model={model} />
+      <ExploreActivitiesSection model={model} />
       <IOSpecSection model={model} />
       <ExecutionSection model={model} />
-      <ExploreActivitiesSection model={model} />
       <FilesSection modelId={modelId} />
       {showRunHistory && <RunHistorySection modelId={modelId} />}
       <ProvenanceSection model={model} />
