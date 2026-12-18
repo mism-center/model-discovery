@@ -57,6 +57,15 @@ interface RunModelModalProps {
   initialParameters?: Record<string, unknown>;
 }
 
+/**
+ * Shown under the picker when the chosen entry point is not `verified`: failed,
+ * not run, or never built. One generic line on purpose -- the build's failure
+ * detail is for the model's owner, not the person launching it. A warning, not
+ * a block: an unverified entry point may still run.
+ */
+export const UNVERIFIED_ENTRY_POINT_WARNING =
+  "This entry point hasn't been verified to run. It may not work as expected.";
+
 /** Stable label for an entry point in the selector. */
 function entryPointLabel(entryPoint: EntryPointDTO, index: number): string {
   return entryPoint.command?.trim() || `Entry point ${index + 1}`;
@@ -292,6 +301,12 @@ export function RunModelModal({
               </SelectItem>
             ))}
           </Select>
+
+          {selectedEntryPoint?.verification?.status !== 'verified' && (
+            <p className="rounded-md bg-warning-50 p-3 text-sm text-warning-700">
+              {UNVERIFIED_ENTRY_POINT_WARNING}
+            </p>
+          )}
 
           {selectedArgs.length > 0 && (
             <div className="flex flex-col gap-3">

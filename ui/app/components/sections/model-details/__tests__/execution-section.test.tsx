@@ -411,8 +411,8 @@ describe('ExecutionSection', () => {
     expect(field('--data')).toHaveTextContent(exactly('Input CSV'));
   });
 
-  it('shows each entry point status from its verification field, with the note', () => {
-    renderSection({
+  it('badges only verified entry points, saying so on hover, and shows nothing for the rest', async () => {
+    const { user } = renderSection({
       entry_points: [
         {
           command: 'python run.py',
@@ -436,12 +436,24 @@ describe('ExecutionSection', () => {
       ],
     });
 
-    expect(screen.getByText('Verified by envbuild')).toBeInTheDocument();
-    expect(screen.getByText('ran with END_TIME=10')).toBeInTheDocument();
-    expect(screen.getByText('Failed in envbuild')).toBeInTheDocument();
-    expect(screen.getByText('RUNTIME_ERROR L3')).toBeInTheDocument();
-    // Never run by envbuild: said plainly, not inferred from the purpose text.
-    expect(screen.getByText('Not validated')).toBeInTheDocument();
+    // One badge: the verified entry. Failed and never-built entries show
+    // nothing on this page, and no build detail is surfaced.
+    const badge = screen.getByRole('img', { name: 'Verified to Run' });
+    const runItem = screen
+      .getAllByRole('listitem')
+      .find((li) => within(li).queryByText('python run.py'));
+    expect(runItem).toBeDefined();
+    expect(within(runItem!).getByRole('img')).toBe(badge);
+    expect(screen.queryByText('ran with END_TIME=10')).not.toBeInTheDocument();
+    expect(screen.queryByText('RUNTIME_ERROR L3')).not.toBeInTheDocument();
+
+    // react-aria opens a tooltip on hover only after a pointermove has set the
+    // pointer modality, so put the pointer on the page first.
+    await user.pointer({ target: document.body });
+    await user.hover(badge);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Verified to Run'
+    );
   });
 
   it("shows the test framework and invocation under 'Tests'", () => {

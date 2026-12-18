@@ -1,10 +1,11 @@
 import { Fragment } from 'react';
 import cn from 'classnames';
+import { Tooltip } from '@heroui/react';
+import { CheckBadgeIcon } from '@heroicons/react/24/solid';
 
 import type { ModelDetailResponse } from '~/api/endpoints/models';
 import { formatMonthYear } from '~/utils/format';
 import {
-  Chip,
   Field,
   SectionAbsence,
   SectionCard,
@@ -312,24 +313,23 @@ function DependenciesBody({
   );
 }
 
-type EntryVerification = NonNullable<
-  ModelDetailResponse['entry_points']
->[number]['verification'];
-
 /**
- * envbuild's result for one entry point. Read from the structured
- * `verification` field, never from `purpose`: prose such as "not yet
- * validated" goes stale the moment a build runs the entry.
+ * Badge for an entry point envbuild ran to a result. Shown only for
+ * `verification.status === 'verified'`, read from the structured field and
+ * never from `purpose` (prose such as "not yet validated" goes stale the moment
+ * a build runs the entry). Anything short of verified shows nothing here; the
+ * run dialog warns when one is picked instead.
  */
-const VERIFICATION_LABELS: Record<string, string> = {
-  verified: 'Verified by envbuild',
-  weak: 'Ran in envbuild, showed no result',
-  failed: 'Failed in envbuild',
-  skipped: 'Not run by envbuild',
-};
-
-function verificationLabel(v: EntryVerification): string {
-  return (v && VERIFICATION_LABELS[v.status]) ?? 'Not validated';
+function VerifiedBadge() {
+  return (
+    <Tooltip content="Verified to Run" delay={300} closeDelay={100} radius="sm">
+      {/* The label carries the meaning for screen readers; the tooltip is the
+          same words for a pointer. */}
+      <span role="img" aria-label="Verified to Run" className="shrink-0">
+        <CheckBadgeIcon aria-hidden="true" className="size-5 text-primary" />
+      </span>
+    </Tooltip>
+  );
 }
 
 function EntryPointsBody({
@@ -344,22 +344,11 @@ function EntryPointsBody({
     <ul className="flex flex-col gap-6">
       {(entryPoints ?? []).map((e, i) => (
         <li key={`${e.command}-${i}`}>
-          <code className="block rounded bg-default-100 px-2 py-1 font-mono text-xs text-default-900">
-            {e.command}
-          </code>
-          <div className="mt-1.5 ml-4 flex flex-wrap items-center gap-2">
-            <Chip
-              tone={
-                e.verification?.status === 'verified' ? 'primary' : 'neutral'
-              }
-            >
-              {verificationLabel(e.verification)}
-            </Chip>
-            {e.verification?.note && (
-              <span className="text-xs text-default-800">
-                {e.verification.note}
-              </span>
-            )}
+          <div className="flex items-center gap-2">
+            <code className="block min-w-0 flex-1 rounded bg-default-100 px-2 py-1 font-mono text-xs text-default-900">
+              {e.command}
+            </code>
+            {e.verification?.status === 'verified' && <VerifiedBadge />}
           </div>
           {(e.purpose || hasItems(e.arguments)) && (
             // `space-y-2` rather than a margin on the list, so an entry with
