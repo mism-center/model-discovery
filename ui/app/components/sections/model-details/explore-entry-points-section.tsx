@@ -1,64 +1,28 @@
 import { Fragment } from 'react';
-import cn from 'classnames';
 import { Tooltip } from '@heroui/react';
 import { ChevronDownIcon } from '@heroicons/react/24/solid';
 
 import type { ModelDetailResponse } from '~/api/endpoints/models';
+import {
+  EntryPointStatusPill,
+  entryPointHeading,
+  isVerified,
+} from '~/components/common/entry-point-status';
 import { SectionAbsence, SectionCard, hasItems } from './primitives';
 
 type EntryPoint = NonNullable<ModelDetailResponse['entry_points']>[number];
 
-/**
- * Split an entry point's `purpose` into a card title (its first sentence, end
- * punctuation dropped) and a description (whatever follows). Annotations mostly
- * write one short sentence, so the description is usually empty -- repeating the
- * title underneath it would say the same thing twice. No purpose: the command
- * titles the card, since that is all there is to tell entries apart.
- */
-export function entryPointHeading(
-  entryPoint: EntryPoint,
-  index: number
-): { title: string; description: string } {
-  const purpose = entryPoint.purpose?.trim() ?? '';
-  const [first = ''] = purpose.split(/(?<=[.!?])\s+/);
-  const title =
-    first.replace(/[.!?]$/, '') ||
-    entryPoint.command?.trim() ||
-    `Entry point ${index + 1}`;
-  return { title, description: purpose.slice(first.length).trim() };
-}
-
-/**
- * The two states a visitor sees, read from the structured `verification` field
- * and never from `purpose` (prose such as "not yet validated" goes stale the
- * moment a build runs the entry). Only `verified` counts; failed, skipped, ran
- * with no result, and never built all read "Not verified" -- the same rule the
- * run dialog uses for its warning.
- */
-const STATUS = {
-  verified: {
-    label: 'Verified',
-    tooltip: 'Verified to Run',
-    tone: 'bg-success-100 text-success-700',
-  },
-  unverified: {
-    label: 'Not verified',
-    tooltip: 'Not verified to run',
-    tone: 'bg-warning-100 text-warning-700',
-  },
-} as const;
-
-function StatusPill({ status }: { status: keyof typeof STATUS }) {
-  const { label, tooltip, tone } = STATUS[status];
+/** The shared pill, plus hover text saying what it means. */
+function StatusPill({ verified }: { verified: boolean }) {
   return (
-    <Tooltip content={tooltip} delay={300} closeDelay={100} radius="sm">
-      <span
-        className={cn(
-          'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
-          tone
-        )}
-      >
-        {label}
+    <Tooltip
+      content={verified ? 'Verified to Run' : 'Not verified to run'}
+      delay={300}
+      closeDelay={100}
+      radius="sm"
+    >
+      <span className="shrink-0">
+        <EntryPointStatusPill verified={verified} />
       </span>
     </Tooltip>
   );
@@ -66,7 +30,7 @@ function StatusPill({ status }: { status: keyof typeof STATUS }) {
 
 /** Command, arguments and, for a verified entry, which build proved it. */
 function TechnicalDetails({ entryPoint }: { entryPoint: EntryPoint }) {
-  const verified = entryPoint.verification?.status === 'verified';
+  const verified = isVerified(entryPoint);
   const { note, job_id: jobId } = entryPoint.verification ?? {};
   return (
     // Native <details>: collapsed by default, keyboard and screen-reader
@@ -154,13 +118,7 @@ export function ExploreEntryPointsSection({
                     <h3 className="text-sm font-semibold text-default-900">
                       {title}
                     </h3>
-                    <StatusPill
-                      status={
-                        e.verification?.status === 'verified'
-                          ? 'verified'
-                          : 'unverified'
-                      }
-                    />
+                    <StatusPill verified={isVerified(e)} />
                   </div>
                   {description && (
                     <p className="mt-1 text-sm text-default-800">

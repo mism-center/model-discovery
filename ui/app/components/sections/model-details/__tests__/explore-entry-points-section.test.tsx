@@ -4,10 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { components } from '~/api/generated/schema';
 import { buildEntryPoint, buildModelDetail } from '~/test/factories';
 import { renderWithProviders } from '~/test/render';
-import {
-  entryPointHeading,
-  ExploreEntryPointsSection,
-} from '../explore-entry-points-section';
+import { entryPointHeading } from '~/components/common/entry-point-status';
+import { ExploreEntryPointsSection } from '../explore-entry-points-section';
 
 type EntryPoint = components['schemas']['EntryPointDTO'];
 

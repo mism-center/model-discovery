@@ -27,6 +27,11 @@ import {
 import type { RunnableModel } from '~/api/endpoints/runs';
 import { runKeys } from '~/api/query/runs';
 import { ApiErrorDisplay } from '~/components/common/api-error-display';
+import {
+  EntryPointStatusPill,
+  entryPointHeading,
+  isVerified,
+} from '~/components/common/entry-point-status';
 
 interface RunModelModalProps {
   model: RunnableModel;
@@ -66,11 +71,6 @@ interface RunModelModalProps {
 export const UNVERIFIED_ENTRY_POINT_WARNING =
   "This entry point hasn't been verified to run. It may not work as expected.";
 
-/** Stable label for an entry point in the selector. */
-function entryPointLabel(entryPoint: EntryPointDTO, index: number): string {
-  return entryPoint.command?.trim() || `Entry point ${index + 1}`;
-}
-
 /** Render an argument's declared default as an editable string value. */
 function defaultArgValue(value: unknown): string {
   if (value == null) return '';
@@ -102,6 +102,11 @@ export function RunModelModal({
 
   const selectedEntryPoint =
     entryPoints[entrypointIndex] ?? entryPoints[0] ?? undefined;
+  // Purpose-led like the model page: title from the purpose's first sentence,
+  // any further sentences as helper text under the picker.
+  const selectedHeading = selectedEntryPoint
+    ? entryPointHeading(selectedEntryPoint, entrypointIndex)
+    : undefined;
   const selectedArgs = selectedEntryPoint?.arguments ?? [];
 
   // On rerun, index of the entry point the prior run used (matched by command),
@@ -280,9 +285,37 @@ export function RunModelModal({
         <div className="flex flex-col gap-4">
           <Select
             label="Entry point"
-            description={selectedEntryPoint?.purpose || undefined}
+            // The command is never hidden: it sits under the picker for the
+            // chosen entry, after the rest of its purpose if there is any.
+            description={
+              (selectedHeading?.description ||
+                selectedEntryPoint?.command?.trim()) && (
+                <span className="flex flex-col gap-1">
+                  {selectedHeading?.description && (
+                    <span>{selectedHeading.description}</span>
+                  )}
+                  {selectedEntryPoint?.command?.trim() && (
+                    <code className="font-mono text-xs text-default-800">
+                      {selectedEntryPoint.command}
+                    </code>
+                  )}
+                </span>
+              )
+            }
             classNames={{ description: 'mt-1.5 text-default-700' }}
             selectedKeys={[String(entrypointIndex)]}
+            // The trigger shows the chosen entry's status too, so it is seen
+            // without opening the list.
+            renderValue={() =>
+              selectedHeading && (
+                <span className="flex items-center justify-between gap-2">
+                  <span className="truncate">{selectedHeading.title}</span>
+                  <EntryPointStatusPill
+                    verified={isVerified(selectedEntryPoint)}
+                  />
+                </span>
+              )
+            }
             disallowEmptySelection
             isDisabled={mutation.isPending || entryPoints.length === 1}
             onSelectionChange={(keys) => {
@@ -290,19 +323,31 @@ export function RunModelModal({
               if (key !== undefined) handleSelectEntrypoint(Number(key));
             }}
           >
-            {entryPoints.map((entryPoint, i) => (
-              <SelectItem
-                key={String(i)}
-                textValue={entryPointLabel(entryPoint, i)}
-              >
-                <span className="font-mono text-sm">
-                  {entryPointLabel(entryPoint, i)}
-                </span>
-              </SelectItem>
-            ))}
+            {entryPoints.map((entryPoint, i) => {
+              const { title } = entryPointHeading(entryPoint, i);
+              const command = entryPoint.command?.trim();
+              return (
+                <SelectItem
+                  key={String(i)}
+                  textValue={title}
+                  // Command as the second line, unless it already is the title
+                  // (no purpose recorded).
+                  description={
+                    command && command !== title ? (
+                      <span className="font-mono">{command}</span>
+                    ) : undefined
+                  }
+                  endContent={
+                    <EntryPointStatusPill verified={isVerified(entryPoint)} />
+                  }
+                >
+                  {title}
+                </SelectItem>
+              );
+            })}
           </Select>
 
-          {selectedEntryPoint?.verification?.status !== 'verified' && (
+          {!isVerified(selectedEntryPoint) && (
             <p className="rounded-md bg-warning-50 p-3 text-sm text-warning-700">
               {UNVERIFIED_ENTRY_POINT_WARNING}
             </p>
