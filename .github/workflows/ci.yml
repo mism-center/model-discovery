@@ -1,0 +1,69 @@
+# CI for the API and the UI. The shared workflows in mism-center/.github
+# contain the logic. See CONTRIBUTING.md there for the image and tag rules.
+#
+# An image is pushed only on develop, or on a PR with the publish-image label.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    uses: mism-center/.github/.github/workflows/ci-python.yml@ci/shared-workflows
+    with:
+      working-directory: api
+      run: |
+        make install
+        make format-check lint typecheck
+        make test-unit
+        make test-integration
+        make functional-up
+        make test-functional || { docker compose -f ../docker-compose.test.yaml logs; exit 1; }
+
+  image:
+    needs: python
+    uses: mism-center/.github/.github/workflows/image.yml@ci/shared-workflows
+    with:
+      image: mismplatform/model-discovery
+      context: api
+    secrets: inherit
+
+  ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - run: npm ci
+      - run: npx prettier --check .
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+
+  ui-image:
+    needs: ui
+    uses: mism-center/.github/.github/workflows/image.yml@ci/shared-workflows
+    with:
+      image: mismplatform/model-discovery-ui
+      context: ui
+    secrets: inherit
