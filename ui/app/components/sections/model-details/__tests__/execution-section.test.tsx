@@ -127,10 +127,6 @@ describe('ExecutionSection', () => {
     ['compute', { compute: compute({ cpu_cores: 2 }) }],
     ['dependencies', { dependencies: [dependency()] }],
     ['containers', { containers: [buildContainer()] }],
-    [
-      'entry_points',
-      { entry_points: [{ command: 'python run.py', purpose: '' }] },
-    ],
     ['tests', { tests: { framework: 'pytest', invocation: '' } }],
   ])('leaves the empty state when only %s is recorded', (_, override) => {
     renderSection(override);
@@ -358,59 +354,6 @@ describe('ExecutionSection', () => {
     );
   });
 
-  it('lists entry points with purpose and every argument, keeping an empty description in place', () => {
-    renderSection({
-      entry_points: [
-        {
-          command: 'python run.py',
-          purpose: 'Run the simulation',
-          arguments: [
-            { name: '--steps', description: '', data_type: 'int', position: 0 },
-            {
-              name: '--seed',
-              description: 'Random seed',
-              data_type: 'int',
-              position: 1,
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(
-      screen.getByRole('heading', { level: 3, name: 'Entry points' })
-    ).toHaveAttribute('id', 'entry-points');
-    expect(screen.getByText('python run.py')).toBeInTheDocument();
-    expect(screen.getByText('Run the simulation')).toBeInTheDocument();
-    expect(termLabels()).toEqual(['--steps', '--seed']);
-    expect(field('--steps')).toBeEmptyDOMElement();
-    expect(field('--seed')).toHaveTextContent('Random seed');
-  });
-
-  it('shows the purpose of an entry point without arguments, and the arguments of one without a purpose', () => {
-    renderSection({
-      entry_points: [
-        { command: 'python run.py', purpose: 'Run the simulation' },
-        {
-          command: 'python fit.py',
-          purpose: '',
-          arguments: [
-            {
-              name: '--data',
-              description: 'Input CSV',
-              data_type: 'str',
-              position: 0,
-            },
-          ],
-        },
-      ],
-    });
-
-    expect(screen.getByText('Run the simulation')).toBeInTheDocument();
-    expect(termLabels()).toEqual(['--data']);
-    expect(field('--data')).toHaveTextContent(exactly('Input CSV'));
-  });
-
   it("shows the test framework and invocation under 'Tests'", () => {
     renderSection({
       tests: { framework: 'pytest', invocation: 'pytest tests/' },
@@ -429,7 +372,6 @@ describe('ExecutionSection', () => {
         compute: compute({ cpu_cores: 4 }),
         dependencies: [dependency()],
         containers: [buildContainer()],
-        entry_points: [{ command: 'python run.py', purpose: '' }],
         tests: { framework: 'pytest', invocation: '' },
       });
       renderWithProviders(<ExecutionSection model={model} />);
@@ -439,7 +381,6 @@ describe('ExecutionSection', () => {
         { id: 'compute-requirements', label: 'Compute requirements' },
         { id: 'dependencies', label: 'Dependencies' },
         { id: 'containers', label: 'Containers' },
-        { id: 'entry-points', label: 'Entry points' },
         { id: 'tests', label: 'Tests' },
       ]);
     });

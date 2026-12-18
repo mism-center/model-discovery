@@ -17,7 +17,10 @@ import {
 import { deferred } from '~/test/deferred';
 import { renderWithProviders } from '~/test/render';
 import { errorResponse, http, server } from '~/test/server';
-import { RunModelModal } from '../run-model-modal';
+import {
+  RunModelModal,
+  UNVERIFIED_ENTRY_POINT_WARNING,
+} from '../run-model-modal';
 
 const RUN_STARTED = {
   id: 'run-8',
@@ -289,8 +292,9 @@ describe('RunModelModal form', () => {
     renderModal(buildSearchResult({ entry_points: twoEntryPoints() }));
 
     await screen.findByRole('dialog');
-    expect(entryPointTrigger()).toHaveTextContent('python a.py');
-    expect(screen.getByText('Run the full simulation')).toBeInTheDocument();
+    // Purpose on the picker, command under it.
+    expect(entryPointTrigger()).toHaveTextContent('Run the full simulation');
+    expect(screen.getByText('python a.py')).toBeInTheDocument();
     expect(screen.getByText('Arguments')).toBeInTheDocument();
     const steps = screen.getByRole('textbox', { name: 'steps' });
     expect(steps).toHaveValue('10');
@@ -341,16 +345,114 @@ describe('RunModelModal form', () => {
 
     await screen.findByRole('dialog');
     await replaceText(user, 'steps', '99');
-    await selectEntryPoint(user, 'python b.py');
+    await selectEntryPoint(user, 'Run a short smoke test');
 
-    expect(screen.getByText('Run a short smoke test')).toBeInTheDocument();
+    expect(entryPointTrigger()).toHaveTextContent('Run a short smoke test');
+    expect(entryPointTrigger()).not.toHaveTextContent(
+      'Run the full simulation'
+    );
+    expect(screen.getByText('python b.py')).toBeInTheDocument();
+    expect(screen.queryByText('python a.py')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'steps' })).toHaveValue('5');
     expect(
       screen.queryByRole('textbox', { name: 'seed' })
     ).not.toBeInTheDocument();
+  });
+
+  it("lists entry points by purpose with their command and status, and shows the chosen one's status on the picker", async () => {
+    const { user } = renderModal(
+      buildSearchResult({
+        entry_points: [
+          buildEntryPoint({
+            command: 'python a.py',
+            purpose: 'Run the study',
+            verification: { status: 'verified', note: '', job_id: 'j' },
+          }),
+          buildEntryPoint({
+            command: 'python b.py',
+            purpose: 'Compute the grid',
+            verification: { status: 'failed', note: 'TIMEOUT L3', job_id: 'j' },
+          }),
+          buildEntryPoint({ command: 'python c.py' }),
+        ],
+      })
+    );
+
+    await screen.findByRole('dialog');
     expect(
-      screen.queryByText('Run the full simulation')
+      within(entryPointTrigger()).getByText('Verified')
+    ).toBeInTheDocument();
+
+    const listbox = await openEntryPoints(user);
+    const option = (name: string) =>
+      within(listbox).getByRole('option', { name, hidden: true });
+    expect(
+      within(option('Run the study')).getByText('python a.py')
+    ).toBeInTheDocument();
+    expect(
+      within(option('Run the study')).getByText('Verified')
+    ).toBeInTheDocument();
+    expect(
+      within(option('Compute the grid')).getByText('python b.py')
+    ).toBeInTheDocument();
+    expect(
+      within(option('Compute the grid')).getByText('Not verified')
+    ).toBeInTheDocument();
+    // No purpose: the command is the title, not repeated underneath it.
+    expect(
+      within(option('python c.py')).getAllByText('python c.py')
+    ).toHaveLength(1);
+    expect(
+      within(option('python c.py')).getByText('Not verified')
+    ).toBeInTheDocument();
+    // The build's failure detail is not shown to the person launching.
+    expect(screen.queryByText(/TIMEOUT/)).not.toBeInTheDocument();
+
+    await user.click(option('Compute the grid'));
+    expect(
+      within(entryPointTrigger()).getByText('Not verified')
+    ).toBeInTheDocument();
+  });
+
+  it('warns when the chosen entry point is not verified to run, but still allows launching', async () => {
+    const { user } = renderModal(
+      buildSearchResult({
+        entry_points: [
+          buildEntryPoint({
+            command: 'python a.py',
+            verification: { status: 'verified', note: '', job_id: 'j' },
+          }),
+          buildEntryPoint({
+            command: 'python b.py',
+            verification: {
+              status: 'failed',
+              note: 'RUNTIME_ERROR L3',
+              job_id: 'j',
+            },
+          }),
+          buildEntryPoint({ command: 'python c.py' }),
+        ],
+      })
+    );
+
+    await screen.findByRole('dialog');
+    expect(
+      screen.queryByText(UNVERIFIED_ENTRY_POINT_WARNING)
     ).not.toBeInTheDocument();
+
+    await selectEntryPoint(user, 'python b.py');
+    expect(
+      screen.getByText(UNVERIFIED_ENTRY_POINT_WARNING)
+    ).toBeInTheDocument();
+    // Generic on purpose: the build's failure detail is not shown.
+    expect(screen.queryByText('RUNTIME_ERROR L3')).not.toBeInTheDocument();
+    expect(launchButton()).toBeEnabled();
+
+    // Never built at all reads the same.
+    await selectEntryPoint(user, 'python c.py');
+    expect(
+      screen.getByText(UNVERIFIED_ENTRY_POINT_WARNING)
+    ).toBeInTheDocument();
   });
 
   it("launches with the chosen entry point's index and its trimmed argument values, omitting blank ones", async () => {

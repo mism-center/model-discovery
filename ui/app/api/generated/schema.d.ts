@@ -1137,6 +1137,7 @@ export interface components {
       purpose: string;
       /** Arguments */
       arguments?: components['schemas']['ArgumentDTO'][];
+      verification?: components['schemas']['VerificationDTO'] | null;
     };
     /**
      * ExecuteRunRequest
@@ -2873,6 +2874,24 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /**
+     * VerificationDTO
+     * @description What envbuild found when it ran an entry point; null = never run.
+     */
+    VerificationDTO: {
+      /** Status */
+      status: string;
+      /**
+       * Note
+       * @default
+       */
+      note: string;
+      /**
+       * Job Id
+       * @default
+       */
+      job_id: string;
     };
     /** ErrorResponse */
     ErrorResponse: {
