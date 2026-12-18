@@ -5,15 +5,15 @@ import type { components } from '~/api/generated/schema';
 import { buildEntryPoint, buildModelDetail } from '~/test/factories';
 import { renderWithProviders } from '~/test/render';
 import {
-  activityHeading,
-  ExploreActivitiesSection,
-} from '../explore-activities-section';
+  entryPointHeading,
+  ExploreEntryPointsSection,
+} from '../explore-entry-points-section';
 
 type EntryPoint = components['schemas']['EntryPointDTO'];
 
 function renderSection(entry_points: EntryPoint[]) {
   return renderWithProviders(
-    <ExploreActivitiesSection model={buildModelDetail({ entry_points })} />
+    <ExploreEntryPointsSection model={buildModelDetail({ entry_points })} />
   );
 }
 
@@ -32,7 +32,7 @@ const verified = (note = '') => ({
   job_id: 'job-1',
 });
 
-describe('ExploreActivitiesSection', () => {
+describe('ExploreEntryPointsSection', () => {
   it('heads the section with its description and counts the entry points', () => {
     renderSection([
       buildEntryPoint({ command: 'python a.py', purpose: 'Run a' }),
@@ -40,10 +40,17 @@ describe('ExploreActivitiesSection', () => {
     ]);
 
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Explore activities' })
+      screen.getByRole('heading', { level: 2, name: 'Explore Entry Points' })
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Explore the available activities for this model.')
+      screen.getByText('Explore available entry points for this model.')
+    ).toBeInTheDocument();
+    // The legend explains both pills before the first card.
+    expect(
+      screen.getByText(/ran successfully when this model's environment/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/failed or were not tested, so they may not work/)
     ).toBeInTheDocument();
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('Available entry points')).toBeInTheDocument();
@@ -59,7 +66,7 @@ describe('ExploreActivitiesSection', () => {
     renderSection([]);
 
     expect(
-      screen.getByText('No activities have been recorded for this model.')
+      screen.getByText('No entry points have been recorded for this model.')
     ).toBeInTheDocument();
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
@@ -85,7 +92,7 @@ describe('ExploreActivitiesSection', () => {
     ['command', { purpose: '  ', command: 'python a.py' }, 'python a.py'],
     ['position', { purpose: '', command: '' }, 'Entry point 3'],
   ])('falls back in order purpose, command, position (%s)', (_, ep, title) => {
-    expect(activityHeading(buildEntryPoint(ep), 2).title).toBe(title);
+    expect(entryPointHeading(buildEntryPoint(ep), 2).title).toBe(title);
   });
 
   it('folds the command and every argument under Technical details, collapsed until opened', async () => {
@@ -120,7 +127,7 @@ describe('ExploreActivitiesSection', () => {
     );
   });
 
-  it('marks only verified entries, with the build that proved them; says "Verified to Run" on hover', async () => {
+  it('marks verified entries Verified, with the build that proved them, and every other entry Not verified', async () => {
     const { user } = renderSection([
       buildEntryPoint({
         command: 'python run.py',
@@ -136,18 +143,33 @@ describe('ExploreActivitiesSection', () => {
           job_id: 'job-1',
         },
       }),
+      buildEntryPoint({
+        command: 'python report.py',
+        purpose: 'Write the report',
+        verification: {
+          status: 'skipped',
+          note: 'entry check budget exhausted',
+          job_id: 'job-1',
+        },
+      }),
       buildEntryPoint({ command: 'python plot.py', purpose: 'Plot it' }),
     ]);
 
     const pill = within(card('Run the simulation')).getByText('Verified');
-    expect(screen.getAllByText('Verified')).toHaveLength(1);
+    expect(pill).toHaveClass('text-success-700');
+    for (const title of ['Fit the data', 'Write the report', 'Plot it']) {
+      expect(within(card(title)).getByText('Not verified')).toHaveClass(
+        'text-warning-700'
+      );
+    }
     expect(
       within(card('Run the simulation')).getByText(
         'ran with END_TIME=10 · build job-1'
       )
     ).toBeInTheDocument();
-    // Failed and never-built entries show nothing, build detail included.
+    // An unverified entry's build detail is not shown.
     expect(screen.queryByText(/RUNTIME_ERROR/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/budget exhausted/)).not.toBeInTheDocument();
 
     // react-aria opens a tooltip on hover only after a pointermove has set the
     // pointer modality, so put the pointer on the page first.

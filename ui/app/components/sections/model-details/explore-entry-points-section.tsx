@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import cn from 'classnames';
 import { Tooltip } from '@heroui/react';
 import { ChevronDownIcon } from '@heroicons/react/24/solid';
 
@@ -14,7 +15,7 @@ type EntryPoint = NonNullable<ModelDetailResponse['entry_points']>[number];
  * title underneath it would say the same thing twice. No purpose: the command
  * titles the card, since that is all there is to tell entries apart.
  */
-export function activityHeading(
+export function entryPointHeading(
   entryPoint: EntryPoint,
   index: number
 ): { title: string; description: string } {
@@ -28,16 +29,36 @@ export function activityHeading(
 }
 
 /**
- * Green pill for an entry point envbuild ran to a result. Read from the
- * structured `verification` field, never from `purpose`: prose such as "not yet
- * validated" goes stale the moment a build runs the entry. Anything short of
- * verified shows nothing; the run dialog warns when one is picked instead.
+ * The two states a visitor sees, read from the structured `verification` field
+ * and never from `purpose` (prose such as "not yet validated" goes stale the
+ * moment a build runs the entry). Only `verified` counts; failed, skipped, ran
+ * with no result, and never built all read "Not verified" -- the same rule the
+ * run dialog uses for its warning.
  */
-function VerifiedPill() {
+const STATUS = {
+  verified: {
+    label: 'Verified',
+    tooltip: 'Verified to Run',
+    tone: 'bg-success-100 text-success-700',
+  },
+  unverified: {
+    label: 'Not verified',
+    tooltip: 'Not verified to run',
+    tone: 'bg-warning-100 text-warning-700',
+  },
+} as const;
+
+function StatusPill({ status }: { status: keyof typeof STATUS }) {
+  const { label, tooltip, tone } = STATUS[status];
   return (
-    <Tooltip content="Verified to Run" delay={300} closeDelay={100} radius="sm">
-      <span className="shrink-0 rounded-full bg-success-100 px-2 py-0.5 text-xs font-semibold text-success-700">
-        Verified
+    <Tooltip content={tooltip} delay={300} closeDelay={100} radius="sm">
+      <span
+        className={cn(
+          'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold',
+          tone
+        )}
+      >
+        {label}
       </span>
     </Tooltip>
   );
@@ -88,9 +109,10 @@ function TechnicalDetails({ entryPoint }: { entryPoint: EntryPoint }) {
 
 /**
  * What a visitor can run: one card per annotated entry point, titled from its
- * purpose, with the command itself folded under "Technical details".
+ * purpose and marked Verified or Not verified, with the command itself folded
+ * under "Technical details".
  */
-export function ExploreActivitiesSection({
+export function ExploreEntryPointsSection({
   model,
 }: {
   model: ModelDetailResponse;
@@ -98,15 +120,23 @@ export function ExploreActivitiesSection({
   const entryPoints = model.entry_points ?? [];
   return (
     <SectionCard
-      title="Explore activities"
-      description="Explore the available activities for this model."
+      title="Explore Entry Points"
+      description="Explore available entry points for this model."
     >
       {entryPoints.length === 0 ? (
         <SectionAbsence>
-          No activities have been recorded for this model.
+          No entry points have been recorded for this model.
         </SectionAbsence>
       ) : (
         <>
+          {/* Legend for the pills below, in their own colours. */}
+          <p className="mb-4 text-xs leading-relaxed text-default-700">
+            <span className="font-semibold text-success-700">Verified</span>{' '}
+            entry points ran successfully when this model&apos;s environment was
+            built and tested.{' '}
+            <span className="font-semibold text-warning-700">Not verified</span>{' '}
+            ones failed or were not tested, so they may not work as expected.
+          </p>
           <p className="text-2xl font-semibold text-default-900">
             {entryPoints.length}
           </p>
@@ -117,14 +147,20 @@ export function ExploreActivitiesSection({
           </p>
           <ul className="mt-4 divide-y divide-default-200 border-t border-default-200">
             {entryPoints.map((e, i) => {
-              const { title, description } = activityHeading(e, i);
+              const { title, description } = entryPointHeading(e, i);
               return (
                 <li key={`${e.command}-${i}`} className="py-4">
                   <div className="flex items-start justify-between gap-4">
                     <h3 className="text-sm font-semibold text-default-900">
                       {title}
                     </h3>
-                    {e.verification?.status === 'verified' && <VerifiedPill />}
+                    <StatusPill
+                      status={
+                        e.verification?.status === 'verified'
+                          ? 'verified'
+                          : 'unverified'
+                      }
+                    />
                   </div>
                   {description && (
                     <p className="mt-1 text-sm text-default-800">

@@ -9,7 +9,7 @@ import { ApiErrorDisplay } from '~/components/common/api-error-display';
 import { BackToTop } from '~/components/common/back-to-top';
 import { BiologySection } from './biology-section';
 import { ExecutionSection, executionSubsections } from './execution-section';
-import { ExploreActivitiesSection } from './explore-activities-section';
+import { ExploreEntryPointsSection } from './explore-entry-points-section';
 import { FilesSection } from './files-section';
 import { IOSpecSection, ioSectionSubsections } from './io-spec-section';
 import { ModelCharacterizationSection } from './model-characterization-section';
@@ -53,7 +53,7 @@ const SECTION_DEFS = [
   { title: OVERVIEW_TITLE },
   { title: 'Model characterization' },
   { title: 'Biology' },
-  { title: 'Explore activities' },
+  { title: 'Explore Entry Points' },
   { title: 'Inputs & outputs' },
   { title: 'Execution' },
   { title: 'Files' },
@@ -203,7 +203,7 @@ function Body({
       <ModelHeader model={model} />
       <ModelCharacterizationSection model={model} />
       <BiologySection model={model} />
-      <ExploreActivitiesSection model={model} />
+      <ExploreEntryPointsSection model={model} />
       <IOSpecSection model={model} />
       <ExecutionSection model={model} />
       <FilesSection modelId={modelId} />
